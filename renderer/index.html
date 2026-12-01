@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>BayhanWinUİ</title>
+<link rel="stylesheet" href="notch.css">
+</head>
+<body>
+<div class="notch" id="notch" tabindex="0" role="button" aria-expanded="false" aria-label="Oynatılan medya. Açmak için imleci üzerine getir">
+  <span class="stageshadow" id="stageShadow" aria-hidden="true"></span>
+  <span class="pet stage" id="stagePet" aria-hidden="true"></span>
+  <div class="stagefx" id="stageFx" aria-hidden="true"></div>
+  <div class="pill">
+    <span class="pet" id="pillPet" hidden></span>
+    <span class="petsay" id="pillSay" aria-live="polite"></span>
+    <img class="art" alt="">
+    <span class="priv" id="pillPriv"></span>
+    <svg class="moon" id="pillMoon" viewBox="0 0 24 24" aria-label="Do Not Disturb on" hidden><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    <span class="agentnow" id="pillAgent" hidden></span>
+    <span class="rec" id="pillRec" role="status" hidden><i aria-hidden="true"></i><b></b></span>
+    <span class="build" id="pillBuild" role="status" hidden><i aria-hidden="true"></i><b></b></span>
+    <span class="chip" id="pillChip"></span>
+    <i class="dot" aria-hidden="true"></i>
+    <canvas id="mini" width="40" height="14"></canvas>
+    <span class="ptime" id="pillTime"></span>
+    <span class="batt" id="pillBatt" hidden></span>
+  </div>
+
+  <nav class="dock" id="dock" aria-label="Araçlar">
+    <button id="dockHome" data-panel="dashPanel" aria-pressed="false" title="Ana sayfa"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Ana sayfa</span></button>
+    <button id="phoneBtn" data-panel="phonePanel" aria-pressed="false" title="Telefonla aktarım"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg><span>Telefonla aktarım</span></button>
+    <button id="linksBtn" data-panel="linksPanel" aria-pressed="false" title="Bağlantılar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>Bağlantılar</span></button>
+    <button id="clockBtn" data-panel="clockPanel" aria-pressed="false" title="Dünya saati"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg><span>Dünya saati</span></button>
+    <button id="clipBtn" data-panel="clipPanel" aria-pressed="false" title="Pano"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg><span>Pano</span></button>
+    <button id="notesBtn" data-panel="notesPanel" aria-pressed="false" title="Notlar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/></svg><span>Notlar</span></button>
+    <button id="timerBtn" data-panel="timerPanel" aria-pressed="false" title="Sayaç ve odak"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg><span>Sayaç ve odak</span></button>
+    <button data-panel="remindPanel" aria-pressed="false" title="Hatırlatıcılar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>Hatırlatıcı</span></button>
+    <button id="shelfBtn" data-panel="shelfPanel" aria-pressed="false" title="Dosya rafı"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Dosya rafı</span></button>
+    <button id="colorBtn" data-panel="colorPanel" aria-pressed="false" title="Renk seçici"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg><span>Renk seçici</span></button>
+    <button id="sysBtn" data-panel="sysPanel" aria-pressed="false" title="Sistem"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span>Sistem</span></button>
+    <button id="aiBtn" data-panel="aiPanel" aria-pressed="false" title="Yapay zekâ"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg><span>Yapay zekâ</span></button>
+    <button id="devBtn" data-panel="devPanel" aria-pressed="false" title="Geliştirici araçları"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg><span>Geliştirici</span></button>
+    <i class="dsep" aria-hidden="true"></i>
+    <button id="dockMore" title="Ayarlar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg><span>Ayarlar</span></button>
+  </nav>
+  <span class="pet walker" id="fullPet" hidden></span>
+
+  <div class="toastv" role="status" aria-live="polite">
+    <span class="badge" id="tBadge"></span>
+    <div class="tmeta">
+      <small id="tApp"></small>
+      <b id="tTitle"></b>
+      <span id="tBody"></span>
+      <i class="tbar" id="tBar" hidden><i id="tFill"></i></i>
+      <div class="tacts" id="tActs" hidden>
+        <button type="button" data-act="open">Aç</button>
+        <button type="button" data-act="reply" hidden>Uygulamada yanıtla</button>
+        <button type="button" data-act="snooze" title="10 dakika sonra tekrar göster">10 dk ertele</button>
+        <button type="button" data-act="dismiss" title="Panelden ve bildirim merkezinden kaldır">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bhv" aria-live="polite">
+    <canvas id="bhCanvas"></canvas>
+    <div class="bhmeta">
+      <b id="bhPct"></b>
+      <small id="bhLabel"></small>
+    </div>
+    <i class="bhwave" aria-hidden="true"></i>
+  </div>
+
+  <div class="full">
+    <div class="claude" aria-live="polite">
+      <div class="who">
+        <i class="dot" aria-hidden="true"></i>
+        <button class="project" id="cProject" title="Proje klasörünü aç">Claude</button>
+        <div class="sessions" id="cSessions"></div>
+        <small id="cAgo"></small>
+      </div>
+      <em id="cStatus"></em>
+      <ol id="cActions"><li>Henüz etkinlik yok</li></ol>
+      <div class="perm" id="perm" hidden>
+        <p tabindex="0"><b id="permTool"></b> <span id="permDetail"></span></p>
+        <div class="permBtns">
+          <button id="permDeny" class="deny">Reddet</button>
+          <button id="permAllow" class="allow">İzin ver</button>
+        </div>
+      </div>
+    </div>
+    <div class="music" id="music" title="Spotify sesini değiştirmek için kaydır">
+      <section class="panel" id="searchPanel" hidden aria-label="Ara">
+        <input id="searchInput" type="search" placeholder="Uygulamaları, ayarları, panoyu ve notları ara" autocomplete="off" spellcheck="false" aria-label="Ara">
+        <ol id="searchList" role="listbox" aria-label="Sonuçlar"></ol>
+        <p class="empty" id="searchEmpty">Aramak için yaz. Enter açar, ok tuşlarıyla gezinirsin, Esc kapatır.</p>
+      </section>
+      <section class="panel" id="clipPanel" hidden aria-label="Pano geçmişi">
+        <header><b>Pano</b><button class="link" id="clipClear">Temizle</button></header>
+        <input id="clipSearch" type="search" placeholder="Ara" autocomplete="off" spellcheck="false" aria-label="Pano geçmişinde ara">
+        <ol id="clipList"></ol>
+        <p class="empty" id="clipEmpty">Kopyaladığın metinler burada görünür. Tekrar kopyalamak için tıkla, sabitlemek için sağ tıkla. Sihirli değnekle metni düzenleyebilir veya dönüştürebilirsin.</p>
+      </section>
+      <section class="panel" id="shelfPanel" hidden aria-label="Dosya rafı">
+        <header><b>Dosya rafı</b><button class="link" id="shelfAddBtn">Dosya ekle</button></header>
+        <ul id="shelfList"></ul>
+        <p class="empty" id="shelfEmpty">Dosyaları buraya bırak, gerektiğinde istediğin yere sürükle.</p>
+      </section>
+      <section class="panel" id="notesPanel" hidden aria-label="Hızlı notlar">
+        <header><b>Notlar</b><button class="saveErr" id="notesErr" role="alert" title="Tekrar denemek için tıkla" hidden></button><button class="link" id="notesClear">Temizle</button></header>
+        <textarea id="notesText" maxlength="20000" placeholder="Bir şeyler not al" spellcheck="false" aria-label="Hızlı notlar"></textarea>
+      </section>
+      <section class="panel" id="phonePanel" hidden aria-label="Telefonla aktarım">
+        <header><b>Telefonla aktarım</b><span class="dsub">Aynı Wi-Fi ağı yeterli</span></header>
+        <div class="phone"><img id="phoneQr" alt="Dosya aktarım QR kodu" hidden><div><p id="phoneMsg">Başlatılıyor…</p><code id="phoneUrl"></code><p class="dsub">Kodu telefon kamerasıyla okut. Gönderdiğin dosyalar rafa ve İndirilenler klasöründeki Islet drop klasörüne gelir. Raftan da dosya indirebilirsin. Bağlantı 10 dakika sonra kapanır.</p></div></div>
+      </section>
+      <section class="panel" id="linksPanel" hidden aria-label="Bağlantılar">
+        <header><b>Bağlantılar</b><span class="dsub">Web’de ara veya kayıtlı bir siteyi aç</span><span class="saveErr" id="linksErr" role="alert" hidden></span></header>
+        <form class="lsearch" id="linkSearch"><input id="linkQ" type="search" placeholder="Ara" autocomplete="off" spellcheck="false" aria-label="Web’de ara"><select id="linkEngine" aria-label="Arama motoru"><option value="https://www.google.com/search?q=">Google</option><option value="https://www.youtube.com/results?search_query=">YouTube</option><option value="https://github.com/search?q=">GitHub</option><option value="https://stackoverflow.com/search?q=">Stack Overflow</option></select></form>
+        <ul class="lgrid" id="linkList"></ul>
+        <form class="ladd" id="linkAdd"><input id="linkUrl" type="url" placeholder="Kaydetmek için bağlantı yapıştır" autocomplete="off" aria-label="Kaydedilecek bağlantı"><button class="link">Kaydet</button></form>
+      </section>
+      <section class="panel" id="clockPanel" hidden aria-label="Dünya saati">
+        <header><b>Dünya saati</b><select id="clockAdd" aria-label="Şehir ekle"><option value="">Şehir ekle</option></select></header>
+        <ul class="clocks" id="clockList"></ul>
+      </section>
+      <section class="panel" id="timerPanel" hidden aria-label="Sayaç ve odak">
+        <header><b>Sayaç ve odak</b><span class="dsub" id="timerSub">Süre seç</span></header>
+        <div class="tbig"><strong id="timerBig">0:00</strong><small id="timerWhat">Çalışan sayaç yok</small></div>
+        <div class="chips" id="timerChips"><button data-min="5">5 dk</button><button data-min="15">15 dk</button><button data-min="25">25 dk</button><button data-min="50">50 dk</button><button data-min="pomodoro">Pomodoro</button><button data-min="0">İptal</button><button id="swBtn">Kronometre</button></div>
+        <p class="fstats" id="focusStats"></p>
+      </section>
+      <section class="panel" id="remindPanel" hidden aria-label="Hatırlatıcılar">
+        <header><b>Hatırlatıcılar</b><span id="remindError" class="dsub" role="alert"></span></header>
+        <form class="ladd" id="remindForm">
+          <input id="remindTitle" required maxlength="100" aria-label="Hatırlatıcı adı" placeholder="Ne hatırlatayım?">
+          <input id="remindWhen" required type="datetime-local" aria-label="Tarih ve saat">
+          <button class="link">Ekle</button>
+        </form>
+        <ul class="bayhan-reminders" id="remindList"></ul>
+      </section>
+      <section class="panel" id="colorPanel" hidden aria-label="Renk seçici">
+        <header><b>Renk seçici</b><button id="colorPick">Ekrandan seç</button></header>
+        <div class="cbox"><span class="swatch" id="colorSwatch"></span><div class="chips" id="colorCodes"></div></div>
+        <p class="dsub" id="colorHint">Ekrandan seç düğmesine ve ardından istediğin piksele tıkla. HEX kodu panoya kopyalanır.</p>
+        <div class="recent" id="colorRecent" aria-label="Son kullanılan renkler"></div>
+      </section>
+      <section class="panel" id="sysPanel" hidden aria-label="Sistem">
+        <header><b>Sistem</b><span class="dsub" id="sysCpuName"></span></header>
+        <div class="meters" id="sysMeters"></div>
+      </section>
+      <section class="panel" id="aiPanel" hidden aria-label="Yapay zekâ">
+        <header><b>Yapay zekâ</b><span class="dsub">Claude Code ve Codex oturumları</span></header>
+        <div class="limits" id="aiLimits"></div>
+        <ul class="ai" id="aiList"></ul>
+        <p class="empty" id="aiEmpty">Henüz oturum yok. Claude Code veya Codex’i başlattığında burada görünür.</p>
+      </section>
+      <section class="panel" id="devPanel" hidden aria-label="Geliştirici araçları">
+        <header><b>Geliştirici</b><span class="dsub" id="devSub">Git, bağlantı noktaları, kod parçaları ve pano</span></header>
+        <div class="dtabs" id="devTabs" role="tablist">
+          <button role="tab" data-tab="git">Git <small id="tabGitN"></small></button>
+          <button role="tab" data-tab="ports">Bağlantı noktaları <small id="tabPortsN"></small></button>
+          <button role="tab" data-tab="snips">Kod parçaları</button>
+          <button role="tab" data-tab="clip">Pano</button>
+        </div>
+        <div class="dev">
+          <div class="dsec" data-tab="git">
+            <div class="dhead"><span class="gitline" id="gitLine"></span><small id="gitRepo"></small></div>
+            <ul class="gitfiles" id="gitFiles"></ul>
+          </div>
+          <div class="dsec" data-tab="ports" hidden>
+            <div class="dhead"><span>Yerel geliştirme sunucuları</span><button class="link" id="portsRefresh" title="Yeniden tara">Yenile</button></div>
+            <ul class="ports" id="portsList"></ul>
+          </div>
+          <div class="dsec" data-tab="snips" hidden>
+            <div class="dhead"><span>Kopyalamak için tıkla</span><button class="saveErr" id="snipErr" role="alert" title="Tekrar denemek için tıkla" hidden></button><button class="link" id="snipAdd" title="Panodaki metni kod parçası olarak kaydet">+ Panodan ekle</button></div>
+            <ul class="snips" id="snipList"></ul>
+          </div>
+          <div class="dsec" data-tab="clip" hidden>
+            <div class="dhead"><span id="decTitle">Çözüldü</span></div>
+            <pre class="decoded" id="decText"></pre>
+          </div>
+        </div>
+      </section>
+      <section class="panel" id="dashPanel" hidden aria-label="Kontrol paneli">
+        <header><b id="dashHello">Kontrol paneli</b><span class="dsub" id="dashDate">Hızlı ayarlar</span></header>
+        <div class="qtiles" id="qTiles">
+          <button data-q="wifi" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></svg><span>Wi-Fi</span></button>
+          <button data-q="bluetooth" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg><span>Bluetooth</span></button>
+          <button data-q="airplane" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg><span>Uçak modu</span></button>
+          <button data-q="accessibility"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="4" r="1"/><path d="m18 19 1-7-6 1"/><path d="m5 8 3-3 5.5 3-2.36 3.5"/><path d="M4.24 14.5a5 5 0 0 0 6.88 6"/><path d="M13.76 17.5a5 5 0 0 0-6.88-6"/></svg><span>Erişilebilirlik</span></button>
+          <button data-q="saver"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg><span>Enerji tasarrufu</span></button>
+          <button data-q="captions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg><span>Canlı altyazı</span></button>
+          <button data-q="lid" aria-pressed="false" title="Prize takılıyken kapak kapalı olsa da çalışmaya devam et"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10"/><path d="M2 20h20"/><path d="M12 8v4"/><path d="M10 10h4"/></svg><span>Kapak kapalıyken çalış</span></button>
+        </div>
+        <label class="qslide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg><input type="range" id="qBright" min="0" max="100" aria-label="Parlaklık"><output id="qBrightN">0</output></label>
+        <label class="qslide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg><input type="range" id="qVol" min="0" max="100" aria-label="Ses"><output id="qVolN">0</output><button type="button" class="qmixbtn" id="qMixBtn" aria-expanded="false" aria-controls="qMixer" title="Uygulama başına ses"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Uygulamalar</span></button></label>
+        <ul class="qmixer" id="qMixer" hidden aria-label="Uygulama başına ses"></ul>
+      </section>
+      <div class="albumv" id="albumv" hidden>
+        <img class="art bg" alt="">
+        <img class="art big" alt="">
+        <div class="ainfo"><b id="aTitle"></b><span id="aArtist"></span><em id="aLyric"></em><ol class="aqueue" id="aQueue" hidden></ol></div>
+      </div>
+      <div class="row">
+        <img class="art" id="artBtn" alt="Albüm kapağı. Büyütmek için tıkla" title="Büyütmek için tıkla">
+        <div class="meta">
+          <div class="title" id="title">Şu anda müzik çalmıyor</div>
+          <div class="from"><img id="spIcon" class="appicon" alt="Spotify"><span class="artist" id="artist">Müziği burada görmek için Spotify’da veya tarayıcıda bir parça aç</span></div>
+        </div>
+        <button id="like" class="like" aria-label="Beğenilen Şarkılar’a ekle" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
+        <canvas id="wave" width="44" height="18"></canvas>
+        <time class="rowtime" id="rowTime"></time>
+      </div>
+      <div class="bar"><span id="pos">0:00</span><div class="seek" id="seekArea" title="Konumu değiştirmek için tıkla" role="slider" tabindex="-1" aria-label="Parça konumu" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-disabled="true"><div class="track"><i id="prog"></i></div></div><span id="dur">0:00</span></div>
+      <div class="upnext" id="upnext"></div>
+      <div class="ctl">
+        <span class="left"><span class="volume" id="volArea" role="slider" tabindex="-1" aria-label="Spotify sesi" aria-valuemin="0" aria-valuemax="100" aria-disabled="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg></span></span>
+        <div class="buttons">
+          <button id="prev" aria-label="Önceki parça"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM19 5v14L9.5 12z"/></svg></button>
+          <button id="play" class="play" aria-label="Oynat"><svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14l11-7z"/></svg></button>
+          <button id="next" aria-label="Sonraki parça"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM5 5v14l9.5-7z"/></svg></button>
+        </div>
+        <span class="side" id="side"></span>
+      </div>
+    </div>
+    <section class="stat" aria-label="Saat ve pil">
+      <time id="clock"></time>
+      <small id="date"></small>
+      <div class="reccard" id="recCard" hidden>
+        <span class="rech"><i aria-hidden="true"></i><b id="recTime"></b><small id="recWhat"></small></span>
+        <span class="recbtns">
+          <button type="button" id="recPause" title="Kaydı duraklat" aria-label="Kaydı duraklat" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3" height="14" rx="1"/><rect x="14" y="5" width="3" height="14" rx="1"/></svg></button>
+          <button type="button" id="recStop" class="stop" title="Kaydı durdur" aria-label="Kaydı durdur" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+          <button type="button" id="recShow" title="Uygulamayı göster" aria-label="Uygulamayı göster"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
+        </span>
+      </div>
+      <span class="batt" id="batt" hidden></span>
+      <small id="power"></small>
+      <span class="priv" id="priv"></span>
+    </section>
+    <nav class="tools" aria-label="BayhanWinUİ araçları">
+      <button id="dndBtn" aria-pressed="false" title="Rahatsız Etmeyin moduyla bildirim pencerelerini duraklat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
+      <button id="dashBtn" data-panel="dashPanel" aria-pressed="false" title="Kontrol paneli"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></button>
+    </nav>
+  </div>
+</div>
+<script src="blackhole.js"></script>
+<script src="sliders.js"></script>
+<script src="pet.js"></script>
+<script src="rec.js"></script>
+<script src="colors.js"></script>
+<script src="notch.js"></script>
+</body>
+</html>

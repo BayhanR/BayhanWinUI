@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>BayhanWinUİ | Alt panel menüsü</title>
+<link rel="stylesheet" href="bottom.css">
+</head>
+<body>
+<main class="popover">
+  <section id="context" hidden aria-label="Görev paneli menüsü">
+    <h1>Görev paneli</h1>
+    <button data-action="task-manager">Görev Yöneticisi</button>
+    <button data-action="taskview">Görev görünümü</button>
+    <button data-action="desktop">Masaüstünü göster</button>
+    <hr>
+    <button data-action="windows-taskbar">Windows görev çubuğu ayarları</button>
+    <button data-action="settings">BayhanWinUİ ayarları</button>
+    <button data-action="hide-bottom">Alt paneli gizle</button>
+  </section>
+  <section id="audio" hidden aria-label="Ses aygıtları">
+    <h1>Ses aygıtları</h1>
+    <label>Çıkış aygıtı<select id="outputs" disabled><option>Yükleniyor…</option></select></label>
+    <label>Giriş aygıtı<select id="inputs" disabled><option>Yükleniyor…</option></select></label>
+    <p role="status" id="audio-status"></p>
+    <button data-action="sound-settings">Windows ses ayarlarını aç</button>
+  </section>
+</main>
+<script src="bottom-menu.js"></script>
+</body>
+</html>

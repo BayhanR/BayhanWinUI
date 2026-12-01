@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>BayhanWinUİ ayarları</title>
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<main class="tabs">
+  <h1><img src="logo.png" alt="" width="32" height="32">BayhanWinUİ</h1>
+  <p class="lead">Değişiklikler otomatik kaydedilir.</p>
+  <nav class="jump" aria-label="Ayar bölümleri" role="tablist"><a href="#look" role="tab" data-tab="look"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>Görünüm</a><a href="#notifications" role="tab" data-tab="notifications"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>Bildirimler</a><a href="#agents" role="tab" data-tab="agents"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>Yapay zekâ</a><a href="#music" role="tab" data-tab="music"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Müzik</a><a href="#info" role="tab" data-tab="info"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>Bilgi</a><a href="#system" role="tab" data-tab="system"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>Sistem</a></nav>
+
+  <section id="look">
+    <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>Görünüm</h2>
+    <label class="row"><span>Boyut</span>
+      <select name="size"><option value="compact">Küçük</option><option value="normal">Normal</option><option value="large">Büyük</option></select>
+    </label>
+    <div class="row"><span>Vurgu rengi</span>
+      <span class="inline">
+        <label><input type="radio" name="accentMode" value="album"> Albüm kapağından</label>
+        <label><input type="radio" name="accentMode" value="fixed"> Sabit</label>
+        <input type="color" name="accentColor" aria-label="Sabit vurgu rengi">
+      </span>
+    </div>
+    <h3 class="sub">Tema stüdyosu</h3>
+    <label class="row"><span>Tema</span>
+      <select name="themeBase"><option value="bayhan">Bayhan</option><option value="midnight">Gece yarısı</option><option value="graphite">Grafit</option><option value="ocean">Okyanus</option><option value="forest">Orman</option><option value="mocha">Moka</option><option value="plum">Erik</option></select>
+    </label>
+    <label class="row"><span>Şekil<br><small>Çentik üst kenara bağlıdır. Ada yuvarlak bir kapsüldür. Kare daha az yuvarlatılmış köşelere sahiptir.</small></span>
+      <select name="pillShape"><option value="notch">Çentik</option><option value="island">Ada</option><option value="square">Kare</option></select>
+    </label>
+    <label class="row"><span>Hareket<br><small>Panelin açılma, kapanma ve sekme geçiş biçimi</small></span>
+      <select name="motion"><option value="bouncy">Yaylı</option><option value="smooth">Yumuşak</option><option value="snappy">Hızlı</option><option value="off">Kapalı</option></select>
+    </label>
+    <div class="row"><span>Temanı paylaş<br><small>Tema, şekil, hareket ve vurgu rengini içeren kodu kopyalar. Başka bir temayı kullanmak için kodunu yapıştır.</small></span>
+      <span class="btns"><button type="button" id="themeCopy">Tema kodunu kopyala</button></span>
+    </div>
+    <div class="row col"><span class="inline themein"><input type="text" id="themeCode" maxlength="400" placeholder="islet-theme:…" aria-label="Uygulanacak tema kodu" spellcheck="false"><button type="button" class="primary" id="themeApply">Uygula</button></span></div>
+    <label class="row"><span>Boştayken ince bir çizgiye küçült</span><input type="checkbox" name="idleHide"></label>
+    <label class="row"><span>Panelde evcil hayvan göster</span><input type="checkbox" name="pet"></label>
+    <div class="row"><span>Evcil hayvan <b id="petName">Kedi</b><br><small>codex-pets.net’ten bir evcil hayvan indir, ardından .zip veya pet.json dosyasını seç.</small></span><span class="btns"><button type="button" id="petDoudou">Doudou’yu kullan</button><button type="button" class="primary" id="petPick">Evcil hayvan seç…</button><button type="button" id="petClear" hidden>Kediyi kullan</button></span></div>
+    <label class="row col"><span>Adın</span><input type="text" name="userName" maxlength="40" placeholder="Boş bırakırsan selamlamada Windows kullanıcı adın kullanılır"></label>
+    <label class="row"><span>Tam ekran uygulama açıkken paneli gizle</span><input type="checkbox" name="hideInFullscreen"></label>
+    <label class="row"><span>Şarj kablosu takılıp çıkarıldığında kara delik animasyonu oynat</span><input type="checkbox" name="powerAnim"></label>
+    <label class="row"><span>Animasyon stili</span>
+      <select name="powerAnimStyle"><option value="cinematic">Sinematik</option><option value="subtle">Sade</option></select>
+    </label>
+  </section>
+
+  <section id="notifications">
+    <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>Bildirimler</h2>
+    <label class="row"><span>Windows bildirimlerini panelde göster</span><input type="checkbox" name="notifications"></label>
+    <label class="row"><span>BayhanWinUİ çalışırken Windows’un sağ alttaki bildirim kutularını kapat</span><input type="checkbox" name="hideWindowsBanners"></label>
+    <label class="row"><span>Rahatsız Etmeyin</span><input type="checkbox" name="dnd"></label>
+    <div class="row"><span>Her gün Rahatsız Etmeyin</span>
+      <span class="inline"><input type="time" name="dndFrom" aria-label="Başlangıç"> – <input type="time" name="dndTo" aria-label="Bitiş"></span>
+    </div>
+    <p class="hint">Zamanlama istemiyorsan iki saati de boş bırak.</p>
+  </section>
+
+  <section id="agents">
+    <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>Claude Code ve Codex</h2>
+    <label class="row"><span>Claude Code ve Codex’e bağlan, durumları ve Claude izinlerini gör</span><input type="checkbox" name="hooks"></label>
+    <label class="row"><span>Panelde izin yanıtı için bekleme süresi (saniye)</span><input type="number" name="permissionWaitSeconds" min="0" max="24" step="1"></label>
+    <p class="hint">BayhanWinUİ yanıt beklerken Claude Code terminaldeki istemi bekletir. Süre 0 ise terminal beklemez ve izin kartı görünmez.</p>
+  </section>
+
+  <section id="music">
+    <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Müzik</h2>
+    <label class="row"><span>Şarkı sözlerini göster (parça ve sanatçı adını lrclib.net’e gönderir)</span><input type="checkbox" name="lyrics"></label>
+    <label class="row col"><span>Spotify istemci kimliği (Premium geliştirici hesabı, isteğe bağlı)</span><input type="text" name="spotifyClientId" spellcheck="false" placeholder="Beğenme düğmesi için gerekmez"></label>
+  </section>
+
+  <section id="info">
+    <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>Bilgi</h2>
+    <label class="row col"><span>Hava durumu şehri</span><input type="text" name="weatherCity" placeholder="Örneğin İstanbul. Boş bırakırsan hava durumu kapanır"></label>
+    <label class="row"><span>Sıcaklık birimi</span><select name="weatherUnit"><option value="C">°C</option><option value="F">°F</option></select></label>
+    <label class="row col"><span>Takvim (özel iCal / ICS bağlantısı)</span><input type="text" name="calendarIcsUrl" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
+    <label class="row col"><span>İndirilenler klasörü</span><input type="text" name="downloadsFolder" spellcheck="false" placeholder="Windows İndirilenler klasörün"></label>
+    <label class="row"><span>Ses, parlaklık ve mikrofon değişikliklerini panelde göster</span><input type="checkbox" name="volumeHud"></label>
+    <label class="row"><span>Pomodoro sırasında Rahatsız Etmeyin modunu aç</span><input type="checkbox" name="focusDnd"></label>
+    <label class="row"><span>Alt+Boşluk ile uygulamalarda, ayarlarda, panoda ve notlarda ara</span><input type="checkbox" name="universalSearch"></label>
+    <label class="row"><span>Pano geçmişini tut (son 5 metin, bellekte)</span><input type="checkbox" name="clipboardHistory"></label>
+    <label class="row"><span>Yeni ekran görüntülerini dosya rafına ekle (Win+PrtScn veya Ekran Alıntısı Aracı)</span><input type="checkbox" name="screenshotShelf"></label>
+    <label class="row"><span>Claude Code veya Codex güncellendiğinde bildir</span><input type="checkbox" name="agentUpdates"></label>
+  </section>
+
+  <section id="system">
+    <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>Sistem</h2>
+    <label class="row"><span>Alt görev panelini göster</span><input type="checkbox" name="bottomPanel"></label>
+    <label class="row"><span>Windows ile başlat</span><input type="checkbox" name="login"></label>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+</main>
+<script src="settings.js"></script>
+<script src="tabs.js"></script>
+</body>
+</html>
