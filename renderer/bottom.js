@@ -29,13 +29,7 @@ function buildWindowButton(item) {
   const button = document.createElement("button");
   button.className = "window";
   button.dataset.key = `${item.id}:${item.handle}`;
-  button.onclick = () => {
-    button.getAnimations().forEach(animation => animation.cancel());
-    if (document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      button.animate([{ transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], {duration: 230, easing: "ease-out"});
-    }
-    api.action("activate", Number(button.dataset.id));
-  };
+  button.onclick = () => api.action("activate", { id: Number(button.dataset.id), handle: button.dataset.handle });
   function openWindowMenu(event) {
     event.preventDefault();
     event.stopPropagation();
@@ -50,6 +44,7 @@ function buildWindowButton(item) {
 }
 function syncWindowButton(button, item) {
   button.dataset.id = String(item.id);
+  button.dataset.handle = item.handle;
   if (button.title !== item.title) {
     button.title = item.title;
     button.setAttribute("aria-label", item.title);
@@ -89,9 +84,12 @@ function drawWindows(list) {
     return syncWindowButton(button, item);
   });
   for (const key of windowButtons.keys()) {
-    if (!activeKeys.has(key)) windowButtons.delete(key);
+    if (!activeKeys.has(key)) { windowButtons.get(key).remove(); windowButtons.delete(key); }
   }
-  appList.replaceChildren(...nodes);
+  nodes.forEach((button, index) => {
+    const current = appList.children[index];
+    if (current !== button) appList.insertBefore(button, current || null);
+  });
   appList.hidden = list.length === 0;
   measure();
 }
@@ -147,8 +145,9 @@ api.onMedia(({active, playing}) => {
   button.querySelector("path").setAttribute("d", playing ? "M9 6v12m6-12v12" : "M9 6v12l10-6z");
   measure();
 });
-api.onWindows(drawWindows);
-api.action("list").then(drawWindows);
+let receivedWindows = false;
+api.onWindows(list => { receivedWindows = true; drawWindows(list); });
+api.action("list").then(list => { if (!receivedWindows) drawWindows(list); });
 requestAnimationFrame(measure);
 
 const grip = document.getElementById("dock-resize");

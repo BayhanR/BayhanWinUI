@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld("bridge", {
   reminders: change => ipcRenderer.invoke("bayhan:reminders", change),
   onReminders: on("bayhan:reminders"),
   openLink: url => ipcRenderer.send("openLink", url),
+  notchShortcut: id => ipcRenderer.send("notchShortcut", id),
   copyText: t => ipcRenderer.send("copyText", t),
   devGit: cwd => ipcRenderer.invoke("devGit", cwd),
   devPorts: () => ipcRenderer.invoke("devPorts"),

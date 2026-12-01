@@ -136,7 +136,7 @@ body {
 .tcopy span { color: var(--muted); }
 
 /* expanded */
-.full { padding: 12px 10px 10px 18px; display: grid; grid-template-columns: 140px 1fr 92px 26px; gap: 14px; }
+.full { padding: 12px 10px 10px 18px; display: grid; grid-template-columns: 140px minmax(0, 1fr) 126px 26px; gap: 14px; }
 
 .claude { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-right: 16px; border-right: 1px solid var(--faint); }
 .who { display: flex; align-items: center; gap: 6px; }
@@ -291,6 +291,18 @@ button.play svg { width: 22px; height: 22px; }
 .priv .mic { background: #ff9f0a; box-shadow: 0 0 5px #ff9f0a; }
 .priv .cam { background: #30d158; box-shadow: 0 0 5px #30d158; }
 .priv .screen { background: #ff453a; box-shadow: 0 0 5px #ff453a; }
+#notchShortcuts { display: grid; align-content: center; gap: 7px; width: 100%; min-width: 0; margin-block: auto; text-align: center; }
+#shortcutTitle, #shortcutPrivacy { color: var(--muted); font-size: 11px; }
+.shortcutActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+.shortcutActions button {
+  display: grid; place-items: center; gap: 4px; width: 100%; height: auto; min-height: 54px; padding: 5px 2px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--card);
+  color: var(--text); font: inherit; font-size: 10px; font-weight: 600; white-space: nowrap;
+}
+.shortcutActions button:hover, .shortcutActions button:focus-visible { border-color: var(--accent); background: var(--secondary); }
+.shortcutActions img { width: 24px; height: 24px; padding: 3px; border-radius: 6px; background: #171717; }
+.shortcutActions [data-shortcut="chatgpt"] img { background: #f3f4f2; }
+#shortcutPrivacy { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* lyric line sits under the seek bar, brighter than "up next" */
 .upnext.lyric { color: #e4e4e7; font-size: 11.5px; padding-left: 0; text-align: center; }
@@ -348,10 +360,11 @@ button.link:hover { color: var(--text); }
 /* quiet (nothing playing, not charging, Claude idle): black pill with only the dot, centred */
 .notch.quiet .pill > :not(.dot):not(.pet):not(.petsay):not(.ptime):not(#pillBatt) { display: none; }
 /* the time, always in the closed pill */
-.pill .ptime { font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill .art:not([src]), .pill .chip:empty { display: none; }
+.pill .ptime { flex: none; font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill .ptime { display: none; }
 .notch[data-clock="top"] .pill .ptime, .notch[data-clock="both"] .pill .ptime { display: inline; }
-.notch[data-clock="bottom"] .stat #clock, .notch[data-clock="bottom"] .stat #date:not(.vol) { display: none; }
+.stat #date:not(.vol) { display: none; }
 /* what the cat says, beside it in the closed pill */
 .petsay { display: none; font-size: 12px; font-weight: 600; color: #fafafa; white-space: nowrap; animation: sayin .25s ease-out; }
 .notch.talking:not(.open) .petsay { display: block; }
@@ -933,9 +946,11 @@ button.link:hover { background: var(--secondary); }
 
 #qMixBtn[hidden] { display: none; }
 .notch .claude > :is(.who, #cStatus, #cActions) { display: none; }
-#notchOverview { display: grid; gap: 6px; }
-#notchOverview strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#notchOverview { display: grid; flex: 1; min-height: 0; align-content: center; gap: 5px; text-align: center; }
+#notchOverview strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; line-height: 1.1; }
+#notchOverview[data-card="clock"] strong { font-size: 30px; font-variant-numeric: tabular-nums; }
 #notchOverview small, #notchOverview span { color: var(--muted); }
+#overviewHint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .claude:has(#perm:not([hidden])) #notchOverview { display: none; }
 #appsGrip { display: none; position: absolute; bottom: 0; left: calc(50% - 22px); width: 44px; height: 10px; z-index: 24; cursor: ns-resize; touch-action: none; }
 .notch.open #appsGrip { display: grid; }

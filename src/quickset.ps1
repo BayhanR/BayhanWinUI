@@ -1,8 +1,8 @@
 # Volume, brightness and live captions for the Quick Settings panel.
-#   quickset.ps1 get              -> {"vol":0.42,"mute":false,"bright":55}  (bright is null without a built-in screen)
+#   quickset.ps1 get              -> {"vol":0.42,"mute":false,"bright":55}  (bright is null without hardware brightness control)
 #   quickset.ps1 vol 0..1         -> sets the speaker volume, then prints the same JSON
 #   quickset.ps1 mute on|off      -> mutes or unmutes the speakers
-#   quickset.ps1 bright 0..100    -> sets laptop brightness
+#   quickset.ps1 bright 0..100    -> sets hardware brightness
 #   quickset.ps1 captions         -> presses Win+Ctrl+L (Windows Live captions)
 param([string]$Mode = "get", [string]$Value = "", [switch]$VolumeOnly)
 $ErrorActionPreference = "SilentlyContinue"
@@ -39,6 +39,38 @@ public static class QsVolume {
   public static void SetVol(float v) { Guid g = Guid.Empty; Ep().SetMasterVolumeLevelScalar(v, ref g); }
   public static void SetMute(bool m) { Guid g = Guid.Empty; Ep().SetMute(m, ref g); }
 }
+public static class QsBrightness {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  private struct PhysicalMonitor {
+    public IntPtr Handle;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
+  }
+  [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(long point, uint flags);
+  [DllImport("dxva2.dll")] private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr monitor, out uint count);
+  [DllImport("dxva2.dll")] private static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr monitor, uint count, [Out] PhysicalMonitor[] monitors);
+  [DllImport("dxva2.dll")] private static extern bool GetMonitorCapabilities(IntPtr monitor, out uint capabilities, out uint temperatures);
+  [DllImport("dxva2.dll")] private static extern bool GetMonitorBrightness(IntPtr monitor, out uint min, out uint current, out uint max);
+  [DllImport("dxva2.dll")] private static extern bool SetMonitorBrightness(IntPtr monitor, uint value);
+  [DllImport("dxva2.dll")] private static extern bool DestroyPhysicalMonitors(uint count, PhysicalMonitor[] monitors);
+
+  public static int ReadOrSet(int percent) {
+    IntPtr primary = MonitorFromPoint(0, 1);
+    uint count;
+    if (!GetNumberOfPhysicalMonitorsFromHMONITOR(primary, out count) || count == 0) return -1;
+    var monitors = new PhysicalMonitor[count];
+    if (!GetPhysicalMonitorsFromHMONITOR(primary, count, monitors)) return -1;
+    try {
+      foreach (var monitor in monitors) {
+        uint capabilities, temperatures, min, current, max;
+        if (!GetMonitorCapabilities(monitor.Handle, out capabilities, out temperatures) || (capabilities & 2) == 0) continue;
+        if (!GetMonitorBrightness(monitor.Handle, out min, out current, out max) || max <= min) continue;
+        if (percent >= 0 && SetMonitorBrightness(monitor.Handle, min + (uint)Math.Round((max - min) * (percent / 100.0)))) return percent;
+        return (int)Math.Round(((double)current - min) * 100.0 / (max - min));
+      }
+      return -1;
+    } finally { DestroyPhysicalMonitors(count, monitors); }
+  }
+}
 public static class QsKeys {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   public static void WinCtrlL() {
@@ -61,4 +93,8 @@ $v = [single]0; $m = $false
 $ok = [QsVolume]::Read([ref]$v, [ref]$m)
 $cur = if (-not $VolumeOnly) { Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Select-Object -First 1 }
 $bright = if ($cur) { [int]$cur.CurrentBrightness } else { 'null' }
+if (!$cur -and !$VolumeOnly) {
+  $requested = if ($Mode -eq "bright") { [int]$b } else { -1 }
+  try { $external = [QsBrightness]::ReadOrSet($requested); if ($external -ge 0) { $bright = $external } } catch {}
+}
 '{"vol":' + $(if ($ok) { [math]::Round($v, 3).ToString($inv) } else { 'null' }) + ',"mute":' + $m.ToString().ToLower() + ',"bright":' + $bright + '}'

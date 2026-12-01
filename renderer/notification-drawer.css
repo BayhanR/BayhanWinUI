@@ -12,3 +12,5 @@ img { height:23px; width:23px; object-fit:contain; flex:none; }
 small, strong, .body { display:block; }
 small, .body { color:var(--muted); }
 .body { white-space:pre-wrap; }
+.actions { display:flex; flex-wrap:wrap; gap:4px; padding:4px 0; }
+.actions button { width:auto; padding:3px 7px; font-size:11px; }

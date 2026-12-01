@@ -49,8 +49,6 @@ public static class BayhanWindowAction {
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr handle, int command);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr handle);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr handle);
-    [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr handle, bool fAltTab);
-    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     public static bool Request(long handle, uint processId, bool close) {
         var window = new IntPtr(handle);
         if (!IsWindow(window)) return false;
@@ -58,8 +56,8 @@ public static class BayhanWindowAction {
         uint targetThread = GetWindowThreadProcessId(window, out owner);
         if (targetThread == 0 || owner != processId) return false;
         if (close) return PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+        if (GetForegroundWindow() == window && !IsIconic(window)) return true;
         if (IsIconic(window)) ShowWindow(window, 9);
-        else ShowWindow(window, 5);
         IntPtr fg = GetForegroundWindow();
         uint foregroundOwner;
         uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out foregroundOwner) : 0;
@@ -74,25 +72,11 @@ public static class BayhanWindowAction {
             if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
             if (attachedFg) AttachThreadInput(curThread, fgThread, false);
         }
-        if (GetForegroundWindow() != window) SwitchToThisWindow(window, true);
-        if (GetForegroundWindow() != window) {
-            keybd_event(0x12, 0, 0, UIntPtr.Zero);
-            keybd_event(0x12, 0, 2, UIntPtr.Zero);
-            BringWindowToTop(window);
-            SetForegroundWindow(window);
-        }
-        return GetForegroundWindow() == window || !IsIconic(window);
+        return GetForegroundWindow() == window;
     }
 }
 "@
         $done = [BayhanWindowAction]::Request($ExpectedHandle, [uint32]$WindowProcessId, ($Action -eq 'close'))
-        if (!$done -and $Action -eq 'activate') {
-            $process = Get-Process -Id $WindowProcessId -ErrorAction SilentlyContinue
-            if ($process -and $process.MainWindowHandle -ne 0) {
-                $done = [BayhanWindowAction]::Request($process.MainWindowHandle.ToInt64(), [uint32]$WindowProcessId, $false)
-                if (!$done) { $done = (New-Object -ComObject WScript.Shell).AppActivate($WindowProcessId) }
-            }
-        }
         ConvertTo-Json -InputObject $done -Compress
         return
     }

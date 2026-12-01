@@ -3,8 +3,9 @@ const view = new URLSearchParams(location.search).get("view");
 const audio = view === "audio";
 const status = document.querySelector("#audio-status");
 const selects = [document.querySelector("#outputs"), document.querySelector("#inputs")];
-const activePanel = document.querySelector(view === "application" ? "#application" : view === "tray" ? "#tray" : audio ? "#audio" : "#context");
+const activePanel = document.querySelector(view === "start" ? "#start" : view === "application" ? "#application" : view === "tray" ? "#tray" : audio ? "#audio" : "#context");
 activePanel.hidden = false;
+bar.onMenuClosing(() => document.documentElement.classList.add("menu-closing"));
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !event.defaultPrevented) bar.action("close-menu");
 });
@@ -13,6 +14,43 @@ for (const button of activePanel.querySelectorAll("[data-action]")) {
     const done = await bar.action(button.dataset.action);
     if (view === "application" && !done) document.querySelector("#application-status").textContent = "Pencere artık açık değil veya işlem tamamlanamadı.";
   };
+}
+if (view === "start") {
+  const search = document.querySelector("#start-search");
+  const list = document.querySelector("#start-apps");
+  const feedback = document.querySelector("#start-status");
+  let apps = null;
+  function drawApps() {
+    if (!apps) return;
+    const query = search.value.trim().toLocaleLowerCase("tr-TR");
+    const matches = apps.filter(item => item.name.toLocaleLowerCase("tr-TR").includes(query));
+    list.replaceChildren(...matches.map(item => {
+      const button = document.createElement("button");
+      const glyph = document.createElement("span");
+      const name = document.createElement("span");
+      glyph.className = "start-glyph";
+      glyph.setAttribute("aria-hidden", "true");
+      glyph.textContent = item.name.trim().slice(0, 1).toLocaleUpperCase("tr-TR");
+      name.textContent = item.name;
+      button.append(glyph, name);
+      button.onclick = () => bar.action("start-launch", item.key);
+      return button;
+    }));
+    list.scrollTop = 0;
+    feedback.hidden = matches.length > 0;
+    feedback.textContent = query ? "Uygulama bulunamadı." : "Listelenecek uygulama yok.";
+  }
+  search.oninput = drawApps;
+  search.onkeydown = event => {
+    const first = list.querySelector("button");
+    if (!first || !["ArrowDown", "Enter"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Enter") first.click();
+    else first.focus();
+  };
+  search.focus();
+  bar.action("start-list").then(entries => { apps = Array.isArray(entries) ? entries : []; drawApps(); })
+    .catch(() => { feedback.textContent = "Uygulamalar yüklenemedi."; });
 }
 if (audio) {
   async function refresh(action, id) {

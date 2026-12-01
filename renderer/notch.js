@@ -10,13 +10,22 @@ let timerEnd = 0, timerLabel = "Sayaç", stopwatchStart = 0, event = null, volSh
 let wx = null, dls = [];             // weather, downloads in progress
 let theme = { accent: "album", idleHide: false };
 // set from the system line further down, read by the first render() while the page loads
-let fgApp = "", privUse = [];
+let fgApp = "";
 // when things happened that the pet reacts to for a moment
 let likedAt = 0, doneAt = 0, plugAt = 0, openedAt = 0, dndOn = false;
 
 // ---- open / close; window is click-through except over the notch ----
-function setOpen(o) {
-  if (!o && theme.topAlwaysOpen) return;
+let holdUntil = 0, holdTimer;
+function holdOpen(ms) {
+  holdUntil = Date.now() + ms;
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    holdUntil = 0;
+    if (!hovering && !perms.length) setOpen(false);
+  }, ms);
+}
+function setOpen(o, explicit = false) {
+  if (!o && !explicit && Date.now() < holdUntil) return;
   const was = notch.classList.contains("open");
   if (o && !was) { openedAt = Date.now(); prefetchQuick(); notch.classList.add("hopin"); setTimeout(() => notch.classList.remove("hopin"), 700); }
   if (!o && was) setTimeout(() => { if (pillClosed() && !notch.classList.contains("showtime")) petScene("jumpout"); }, 450); // once the pill has shrunk back
@@ -24,6 +33,7 @@ function setOpen(o) {
   if (was !== o) {
     window.bridge.drawerVisible(o && hovering);
     window.bridge.notchOpen?.(o);
+    if (!o) schedulePillFit();
   }
 }
 // Home's tiles and sliders come from PowerShell (~0.7 s): start reading as the notch opens, so the
@@ -51,7 +61,7 @@ function petSay(mood, hello) {
   render();
 }
 notch.addEventListener("keydown", e => {
-  if (e.key === "Escape") setOpen(false);
+  if (e.key === "Escape") setOpen(false, true);
   if (e.target === notch && (e.key === "Enter" || e.key === " ")) setOpen(!notch.classList.contains("open"));
 });
 // hover opens; short delays stop it flickering when the pointer just passes by
@@ -87,10 +97,10 @@ window.bridge.onNotchLeave?.(() => {
   setOpen(false);
 });
 window.bridge.onToggle(() => {
-  if (theme.topAlwaysOpen) return;
+  if (theme.topAlwaysOpen) { setOpen(!notch.classList.contains("open"), true); return; }
   // hotkey cycles: pill -> open -> hidden -> pill
   if (notch.classList.contains("hidden")) { notch.classList.remove("hidden"); if (!toastBusy) nextToast(); } // pop-ups held back while hidden
-  else if (notch.classList.contains("open")) { setOpen(false); window.BlackHole.cancel(notch); notch.classList.add("hidden"); }
+  else if (notch.classList.contains("open")) { setOpen(false, true); window.BlackHole.cancel(notch); notch.classList.add("hidden"); }
   else setOpen(true);
 });
 
@@ -253,7 +263,7 @@ window.bridge.onPower(({ ac: now }) => {
     ac = now;
     if (now) plugAt = Date.now();
     if (!batteryAvailable || theme?.powerAnim === false) return;
-    if (!notch.classList.contains("hidden")) window.BlackHole.play(notch, now ? "on" : "off", battery?.level, { subtle: theme?.powerAnimStyle === "subtle" });
+    if (!theme.topAlwaysOpen && !notch.classList.contains("hidden")) window.BlackHole.play(notch, now ? "on" : "off", battery?.level, { subtle: theme?.powerAnimStyle === "subtle" });
   }, 200);
 });
 navigator.getBattery?.().then(b => {
@@ -383,10 +393,14 @@ window.bridge.onVolume(v => { volume = v; volShownUntil = Date.now() + 1500; ren
 window.bridge.onSpotifyIcon(src => { src ? ($("spIcon").src = src) : $("spIcon").removeAttribute("src"); });
 window.bridge.onSpotifyExtras(d => { extras = d; render(); });
 
+let lastSongKey = null, mediaGraceUntil = 0;
 window.bridge.onMedia(d => {
-  const before = track ? `${track.title}|${track.artist}` : null;
+  const hadTrack = !!track;
   track = d.active ? { ...d, at: Date.now() } : null;
-  if (track && before && before !== `${track.title}|${track.artist}`) peek(2500);
+  const songKey = track?.title ? JSON.stringify([track.title, track.artist]) : null;
+  const changed = songKey && lastSongKey && songKey !== lastSongKey;
+  if (songKey) lastSongKey = songKey;
+  if (changed || (hadTrack && !track)) mediaGraceUntil = Date.now() + 8000;
   const art = track?.art || null;
   if (art !== lastArt) {
     // a song or player without a cover, or nothing playing: don't keep the last cover
@@ -728,7 +742,7 @@ function render() {
   notch.classList.toggle("quiet", !busy); // plain black pill, just the dot
   notch.classList.toggle("playing", !!track?.playing);
   notch.classList.toggle("eq", !!track?.playing && now - loudAt < 3000); // the little equalizer shows only while sound comes out
-  notch.classList.toggle("idle", theme.idleHide && !busy);
+  notch.classList.toggle("idle", !theme.topAlwaysOpen && theme.idleHide && !busy && now >= mediaGraceUntil);
   updatePet(now, busy);
   schedulePillFit();
 }
@@ -989,10 +1003,16 @@ function schedulePillFit() {
 }
 function fitPill() {
   const pill = document.querySelector(".pill"), ps = getComputedStyle(pill);
-  const items = [...pill.children].filter(el => el.offsetWidth && getComputedStyle(el).visibility !== "hidden");
-  // only the pet has fixed margins; the chips use margin-left: auto, which would feed the pill's own extra width back in and grow it forever
-  const margins = el => { if (!el.classList.contains("pet")) return 0; const c = getComputedStyle(el); return parseFloat(c.marginLeft) + parseFloat(c.marginRight); };
-  const w = items.reduce((n, el) => n + el.offsetWidth + margins(el), 0) + 8 * (items.length - 1) + parseFloat(ps.paddingLeft) + parseFloat(ps.paddingRight); // items, gaps, side padding
+  const items = [...pill.children].filter(el => getComputedStyle(el).display !== "none");
+  let w = parseFloat(ps.paddingLeft) + parseFloat(ps.paddingRight) + parseFloat(ps.columnGap) * Math.max(0, items.length - 1);
+  for (const el of items) {
+    const styles = el.computedStyleMap();
+    w += el.offsetWidth;
+    for (const side of ["margin-left", "margin-right"]) {
+      const margin = styles.get(side);
+      if (margin?.unit === "px") w += margin.value;
+    }
+  }
   const next = Math.max(90, Math.ceil(w));
   if (next !== fittedPillWidth) {
     fittedPillWidth = next;
@@ -1057,28 +1077,77 @@ wakeWave();
 
 new MutationObserver(wakeWave).observe(notch, { attributes: true, attributeFilter: ["class"] }); // open / closed / hidden
 
-// ---- mic / camera / screen capture in use ----
+// ---- right-side shortcuts and device activity ----
+const shortcutPages = [
+  { title: "Yapay zekâ", actions: [["ChatGPT", "chatgpt"], ["Claude", "claude"]] },
+  { title: "Bağlantılar", actions: [["Wi-Fi", "wifi"], ["Bluetooth", "bluetooth"]] },
+  { title: "Gizlilik", actions: [["Ayarları aç", "privacy"]] },
+];
+let shortcutPage = 0, shortcutWheelAt = -Infinity, privacySummary = "";
+function drawShortcuts() {
+  const page = shortcutPages[shortcutPage];
+  setText($("shortcutTitle"), page.title);
+  [$("shortcutFirst"), $("shortcutSecond")].forEach((button, index) => {
+    const action = page.actions[index];
+    button.hidden = !action;
+    if (!action) return;
+    setText(button.querySelector("span"), action[0]);
+    const icon = button.querySelector("img");
+    const src = "shortcut-icons/" + action[1] + ".svg";
+    if (icon.getAttribute("src") !== src) icon.src = src;
+    button.dataset.shortcut = action[1];
+    button.onclick = () => window.bridge.notchShortcut(action[1]);
+  });
+  const info = $("shortcutPrivacy");
+  info.hidden = shortcutPage !== 2;
+  if (!info.hidden) {
+    setText(info, privacySummary || "Etkin kullanım yok");
+    info.title = privacySummary;
+  }
+}
+function animateCardSwitch(card, direction) {
+  if (document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  card.getAnimations().forEach(animation => animation.cancel());
+  card.animate([{ opacity: 0, transform: "translateY(" + direction * 8 + "px)" }, { opacity: 1, transform: "translateY(0)" }],
+    { duration: 220, easing: "cubic-bezier(.18,.76,.32,1)" });
+}
+function stepShortcut(direction) {
+  shortcutPage = (shortcutPage + direction + shortcutPages.length) % shortcutPages.length;
+  drawShortcuts();
+  animateCardSwitch($("notchShortcuts"), direction);
+}
+$("notchShortcuts").addEventListener("wheel", event => {
+  if (!event.deltaY || event.ctrlKey || event.altKey) return;
+  event.preventDefault();
+  const now = performance.now();
+  if (now - shortcutWheelAt < 260) return;
+  shortcutWheelAt = now;
+  stepShortcut(Math.sign(event.deltaY));
+}, { passive: false });
+$("notchShortcuts").addEventListener("keydown", event => {
+  if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  stepShortcut(event.key === "ArrowRight" ? 1 : -1);
+  $("shortcutFirst").focus();
+});
+drawShortcuts();
 window.bridge.onSystem(d => {
   if (batteryAvailable !== (d.hasBattery === true)) { batteryAvailable = d.hasBattery === true; updateBattery(); }
   fgApp = d.app || "";
   captures = Array.isArray(d.capture) ? d.capture : [];
-  const kinds = [["mic", "Microphone", d.mic], ["cam", "Camera", d.cam], ["screen", "Screen capture", d.screen]];
-  privUse = kinds.filter(([, , apps]) => apps?.length);
-  for (const box of [$("pillPriv"), $("priv")]) {
-    box.replaceChildren(...kinds.filter(([, , apps]) => apps?.length).map(([cls, label, apps]) => {
-      const i = document.createElement("i");
-      i.className = cls;
-      i.title = `${label} in use: ${apps.join(", ")}`;
-      return i;
-    }));
-  }
+  const active = [["mic", "Mikrofon", d.mic], ["cam", "Kamera", d.cam], ["screen", "Ekran kaydı", d.screen]]
+    .filter(([, , apps]) => apps?.length);
+  const summary = active.map(([, label, apps]) => label + ": " + apps.join(", ")).join(" · ");
+  if (summary === privacySummary) return;
+  privacySummary = summary;
+  $("pillPriv").replaceChildren(...active.map(([cls, label, apps]) => {
+    const dot = document.createElement("i");
+    dot.className = cls;
+    dot.title = label + ": " + apps.join(", ");
+    return dot;
+  }));
+  if (shortcutPage === 2) drawShortcuts();
 });
-
-// clicking the dots says which apps use the mic, camera or screen
-$("priv").onclick = () => {
-  if (!privUse.length) return;
-  toast({ app: "Privacy", svg: privUse.some(([c]) => c === "cam") ? NOTE_ICONS.camera : HUD_ICONS.mic, color: privUse.some(([c]) => c === "cam") ? "#30d158" : "#ff9f0a", title: privUse.map(([, label]) => label).join(", ") + " in use", body: privUse.map(([, label, apps]) => `${label}: ${apps.join(", ")}`).join(" · ") });
-};
 window.bridge.onDndSummary(m => toast({ app: "Rahatsız Etmeyin", svg: NOTE_ICONS.moon, color: "#5e5ce6", title: "While you were away", body: m.text }));
 
 // ---- album view ----
@@ -1123,6 +1192,7 @@ const overviewCards = () => [
 ];
 function drawOverview() {
   const [title, value, hint] = overviewCards()[overviewIndex];
+  $("notchOverview").dataset.card = ["clock", "battery", "media"][overviewIndex];
   setText($("overviewTitle"), title);
   setText($("overviewValue"), value || "—");
   setText($("overviewHint"), hint);
@@ -1159,6 +1229,7 @@ notch.addEventListener("wheel", event => {
   if (left) {
     overviewIndex = (overviewIndex + Math.sign(event.deltaY) + 3) % 3;
     drawOverview();
+    animateCardSwitch(left, Math.sign(event.deltaY));
     return;
   }
   const tools = [null, ...[...$("dock").querySelectorAll("[data-panel]")].map(button => button.dataset.panel)];
@@ -1307,9 +1378,9 @@ function chooseSearch(i) {
   // one of Islet's own tools: switch to it right here, the notch stays open
   if (h.id.startsWith("tool:") && PANELS.includes(h.id.slice(5))) return showPanel(h.id.slice(5), false);
   window.bridge.searchRun(h.id);
-  showPanel(null); setOpen(false);
+  showPanel(null); setOpen(false, true);
 }
-$("searchInput").oninput = runSearch;
+$("searchInput").oninput = () => { holdOpen(5000); runSearch(); };
 $("searchInput").onkeydown = e => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
@@ -1319,12 +1390,13 @@ $("searchInput").onkeydown = e => {
 };
 window.bridge.onSearch(() => {
   notch.classList.remove("hidden");
+  holdOpen(5000);
   setOpen(true);
   if ($("searchPanel").hidden) showPanel("searchPanel");
   $("searchInput").value = ""; searchHits = []; drawSearch();
   $("searchInput").focus();
 });
-OPENED.searchPanel = () => { $("searchInput").value = ""; searchHits = []; drawSearch(); $("searchInput").focus(); };
+OPENED.searchPanel = () => { holdOpen(5000); $("searchInput").value = ""; searchHits = []; drawSearch(); $("searchInput").focus(); };
 window.bridge.onSearchDone(msg => toast({ hud: "search", app: "Ara", svg: hudSvg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), color: "#3a3a3c", title: msg, ms: 1800 }));
 
 let clipItems = [];
@@ -1438,8 +1510,11 @@ window.bridge.onScreenshot(d => toast({ id: d.id, app: "Ekran görüntüsü", sv
 window.bridge.onTheme(t => {
   const wasPinnedOpen = theme.topAlwaysOpen;
   theme = t;
-  if (theme.topAlwaysOpen) { notch.classList.remove("hidden"); setOpen(true); }
-  else if (wasPinnedOpen && !hovering) setOpen(false);
+  if (theme.topAlwaysOpen && !wasPinnedOpen) {
+    window.BlackHole.cancel(notch);
+    notch.classList.remove("hidden");
+    if (!hovering) setOpen(false, true);
+  }
   notch.dataset.clock = t.clockPanel;
   updateBattery();
   // Theme Studio (#222): colour tokens, shape and motion

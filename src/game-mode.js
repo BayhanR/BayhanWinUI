@@ -7,7 +7,8 @@ function gameTarget(state, config) {
   if (!name || BROWSER.test(name)) return null;
   const file = String(state.fgPath || "").toLowerCase();
   const tracked = String(config.gameExecutables || "").split(/[;,\n]/).some(v => v.trim().toLowerCase().replace(/\.exe$/, "") === name.toLowerCase());
-  if (!tracked && !/\\steamapps\\common\\/.test(file)) return null;
+  const library = /[\\/](?:steamapps[\\/]common|epic games|xboxgames|gog games|riot games|ea games|ubisoft game launcher[\\/]games)[\\/]/i;
+  if (!tracked && !library.test(file)) return null;
   return { pid: state.fgPid, name };
 }
 function frameSampler() {
@@ -15,9 +16,10 @@ function frameSampler() {
   return {
     line(line) {
       const cells = line.trim().replace(/^\uFEFF/, "").split(",");
-      if (cells.some(c => c.trim().toLowerCase() === "msbetweendisplaychange")) { header = cells.map(c => c.trim().toLowerCase()); return; }
+      if (/msbetweendisplaychange|msbetweenpresents/i.test(line)) { header = cells.map(c => c.trim().toLowerCase()); return; }
       if (!header) return;
-      const delta = Number(cells[header.indexOf("msbetweendisplaychange")]);
+      const displayed = Number(cells[header.indexOf("msbetweendisplaychange")]);
+      const delta = displayed > 0 ? displayed : Number(cells[header.indexOf("msbetweenpresents")]);
       const key = cells[header.indexOf("swapchainaddress")] || "";
       if (!(delta > 0 && delta < 5000)) return;
       const chain = chains.get(key) || { count: 0, total: 0 };

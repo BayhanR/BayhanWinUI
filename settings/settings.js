@@ -72,4 +72,5 @@ window.settings.load().then(s => {
   if (changedEarly) save();
 });
 
+document.getElementById("closeSettings").onclick = () => window.close();
 document.getElementById("quitApp").onclick = () => window.settings.quit();

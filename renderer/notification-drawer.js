@@ -5,8 +5,10 @@ document.addEventListener("mouseleave", () => window.drawer.hover(false));
 window.drawer.onTheme(tokens => {
   for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty("--" + name, value);
 });
+let latestId;
 window.drawer.onItems(items => {
-  const scroll = list.scrollTop;
+  const scroll = latestId === items[0]?.id ? list.scrollTop : 0;
+  latestId = items[0]?.id;
   empty.hidden = !!items.length;
   list.replaceChildren(...items.map(item => {
     const li = document.createElement("li");
@@ -28,6 +30,18 @@ window.drawer.onItems(items => {
     button.append(text);
     button.onclick = () => window.drawer.open(item.id);
     li.append(button);
+    if (item.actions) {
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      for (const [action, label, available] of [["reply", "Yanıtla", item.actions.reply], ["snooze", "Ertele", true], ["dismiss", "Sil", item.actions.dismiss]]) {
+        if (!available) continue;
+        const control = document.createElement("button");
+        control.textContent = label;
+        control.onclick = () => action === "reply" ? window.drawer.open(item.id) : window.drawer.action(action, item.id);
+        actions.append(control);
+      }
+      li.append(actions);
+    }
     return li;
   }));
   list.scrollTop = scroll;

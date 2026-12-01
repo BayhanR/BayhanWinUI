@@ -229,7 +229,7 @@
       </div>
     </div>
     <section class="stat" aria-label="Saat ve pil">
-      <time id="clock"></time>
+      <time id="clock" hidden></time>
       <small id="date"></small>
       <div class="reccard" id="recCard" hidden>
         <span class="rech"><i aria-hidden="true"></i><b id="recTime"></b><small id="recWhat"></small></span>
@@ -241,7 +241,14 @@
       </div>
       <span class="batt" id="batt" hidden></span>
       <small id="power"></small>
-      <span class="priv" id="priv"></span>
+      <div id="notchShortcuts" role="group" aria-label="Kısayollar. Kaydır veya ok tuşlarını kullan.">
+        <small id="shortcutTitle">Yapay zekâ</small>
+        <div class="shortcutActions">
+          <button type="button" id="shortcutFirst"><img src="shortcut-icons/chatgpt.svg" alt="" draggable="false"><span>ChatGPT</span></button>
+          <button type="button" id="shortcutSecond"><img src="shortcut-icons/claude.svg" alt="" draggable="false"><span>Claude</span></button>
+        </div>
+        <span id="shortcutPrivacy" hidden></span>
+      </div>
     </section>
     <nav class="tools" aria-label="BayhanWinUİ araçları">
       <button id="dndBtn" aria-pressed="false" title="Rahatsız Etmeyin moduyla bildirim pencerelerini duraklat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>

@@ -64,6 +64,7 @@ function InUse($cap) {
     if ($p.LastUsedTimeStart -gt 0 -and $p.LastUsedTimeStop -eq 0) {
       # "C:#Program Files#...#chrome.exe" or "Microsoft.WindowsCamera_8wekyb3d8bbwe"
       $name = ($k.PSChildName -split '#')[-1] -replace '\.exe$', '' -replace '_[a-z0-9]{13}$', ''
+      if ($cap -in 'microphone','webcam' -and $k.PSChildName.Contains('#') -and [System.Diagnostics.Process]::GetProcessesByName($name).Length -eq 0) { continue }
       $apps += ($name -split '\.')[-1]
     }
   }

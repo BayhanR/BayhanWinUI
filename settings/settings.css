@@ -92,4 +92,4 @@ main.tabs > section { grid-column: 2; grid-row: 1 / -1; margin: 0; padding: 22px
 main.tabs > section > h2 { font-size: 17px; margin: 0 0 14px 2px; gap: 10px; }
 main.tabs > section > h2 svg { width: 18px; height: 18px; }
 
-#quitApp { margin-left:auto; white-space:nowrap; color:#ff9c9c; font-size:11px; }
+#closeSettings { margin-left:auto; white-space:nowrap; font-size:11px; }
