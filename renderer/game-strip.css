@@ -1,0 +1,4 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px "Segoe UI", sans-serif; color: #eee; }
+main { height: 34px; display: flex; justify-content: space-evenly; align-items: center; background: #131313; border: 1px solid #555; border-radius: 0 0 10px 10px; }
+strong { color: white; font-variant-numeric: tabular-nums; margin-left: 3px; }

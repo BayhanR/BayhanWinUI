@@ -4,6 +4,7 @@ const { StringDecoder } = require("string_decoder");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const gameMode = require("./game-mode");
 const spotify = require("./spotify-web");
 const notifications = require("./notifications");
 const calendar = require("./calendar");
@@ -76,7 +77,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, dockMinWidth: 0, topAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, gameStrip: false, gameExecutables: "", dockMinWidth: 0, topAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -185,6 +186,7 @@ function syncNotchWatch() {
     if (!notchOutsideSince) { notchOutsideSince = now; return; }
     if (now - notchOutsideSince >= 360) {
       notchOutsideSince = now;
+      drawerHovered = false;
       send("notchLeave");
     }
   }, 120);
@@ -304,7 +306,9 @@ const helpers = helperLifecycle(startHelpers);
 // out of the way during games and videos (unless turned off in settings)
 function applyVisibility() {
   if (!win || win.isDestroyed()) return;
-  const hide = fullscreen && config.hideInFullscreen;
+  syncGameMode();
+  const hide = !!activeGame || (fullscreen && config.hideInFullscreen);
+  if (hide) bottomMenu?.close();
   if (hide && win.isVisible()) {
     win.hide();
     notchIsOpen = false;
@@ -719,10 +723,10 @@ function toggleRadio(kind) {
   });
 }
 // ---- quick settings panel: radio tiles, volume and brightness sliders ----
-function runScript(file, args) {
+function runScript(file, args, signal) {
   return new Promise(resolve => {
-    execFile("powershell.exe", [...PS, path.join(__dirname, file), ...args], { windowsHide: true, timeout: 15000 }, (err, out) => {
-      if (err) { console.warn(file, err.message); return resolve(null); }
+    execFile("powershell.exe", [...PS, path.join(__dirname, file), ...args], { windowsHide: true, timeout: 15000, signal }, (err, out) => {
+      if (err) { if (err.name !== "AbortError") console.warn(file, err.message); return resolve(null); }
       try { resolve(JSON.parse(out.trim())); } catch { resolve(null); }
     });
   });
@@ -1023,6 +1027,7 @@ ipcMain.handle("settings:save", (_, v) => {
     ...config,
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
+    gameStrip: !!v.gameStrip, gameExecutables: str(v.gameExecutables, 500),
     bottomPanel: !!v.bottomPanel, topAlwaysOpen: !!v.topAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
@@ -1366,13 +1371,14 @@ app.whenReady().then(() => {
   if (welcomePending) openWelcome();
 
   helpers.start();
+  startPerformanceLog();
   // AC/DC: powerMonitor rides on WM_POWERBROADCAST, so no polling. The renderer dedupes and debounces;
   // resume re-sends in case the charger changed while asleep
   const sendPower = () => send("power", { ac: !powerMonitor.isOnBatteryPower() });
   for (const ev of ["on-ac", "on-battery", "resume"]) powerMonitor.on(ev, sendPower);
-  powerMonitor.on("lock-screen", () => { locked = true; applyBanners(); helpers.pause("locked"); });
+  powerMonitor.on("lock-screen", () => { stopGameMode(); locked = true; applyBanners(); helpers.pause("locked"); });
   powerMonitor.on("unlock-screen", () => { locked = false; applyBanners(); helpers.resume("locked"); });
-  powerMonitor.on("suspend", () => { helpers.pause("asleep"); devices.stop(); btConnect.stop(); });
+  powerMonitor.on("suspend", () => { stopGameMode(); helpers.pause("asleep"); devices.stop(); btConnect.stop(); });
   powerMonitor.on("resume", () => { helpers.resume("asleep"); startDevices(); });
   win.webContents.on("did-finish-load", () => {
     if (lastSystem) send("system", lastSystem);
@@ -1393,7 +1399,7 @@ app.whenReady().then(() => {
   if (config.githubLive !== false) ghActivity.start(() => [...knownCwds], u => send("ghLive", u));
   startDevices();
   applyServices(); // remember what the services started with
-  setInterval(readClaude, 2000);
+  setInterval(readClaude, 4000);
   setInterval(refreshSpotifyExtras, 30000);
   setInterval(sendDnd, 30000); // schedule edges
   setInterval(() => pollClipboard().catch(e => console.warn("clipboard", e.message)), 1000);
@@ -1413,7 +1419,8 @@ app.whenReady().then(() => {
     notificationHistory.unshift(item);
     notificationHistory.sort((a, b) => b.id - a.id);
     notificationHistory.length = Math.min(notificationHistory.length, 30);
-    if (notificationDrawer?.isVisible()) sendDrawerData();
+    if (notchRequestsDrawer) syncNotificationDrawer(true);
+    else if (notificationDrawer?.isVisible()) sendDrawerData();
     if (quiet) missed.add(n.app);
     else send("notification", item);
   });
@@ -1536,7 +1543,7 @@ function placeBottomPanel() {
   sendBottomAppearance(bottomPanel);
 }
 function syncBottomPanel() {
-  if (!config.bottomPanel || (fullscreen && config.hideInFullscreen)) {
+  if (!config.bottomPanel || activeGame || (fullscreen && config.hideInFullscreen)) {
     bottomMenu?.close();
     if (bottomPanel?.isVisible()) bottomPanel.hide();
     return;
@@ -1803,13 +1810,10 @@ let notificationDrawer = null, drawerHideTimer;
 let notchRequestsDrawer = false, drawerHovered = false;
 function placeNotificationDrawer() {
   const work = targetDisplay().workArea;
-  const bounds = win.getBounds();
-  const width = Math.min(320, work.width);
-  const right = bounds.x + Math.round((BASE_W + 640) / 2 * scale()) + 12;
-  const beside = right + width <= work.x + work.width;
-  const x = beside ? right : work.x + work.width - width;
-  const y = beside ? Math.max(work.y, bounds.y + 6) : Math.max(work.y, bounds.y + Math.round(BASE_H * scale()) + 6);
-  notificationDrawer.setBounds({ x, y, width, height: Math.max(100, Math.min(310, work.y + work.height - y)) });
+  const width = Math.min(320, work.width - 12);
+  const x = work.x + work.width - width - 6;
+  const y = work.y + 6;
+  notificationDrawer.setBounds({ x, y, width, height: Math.min(310, work.height - 12) });
 }
 function sendDrawerData() {
   if (!notificationDrawer || notificationDrawer.isDestroyed()) return;
@@ -1825,7 +1829,7 @@ function syncNotificationDrawer(active) {
     }, 700);
     return;
   }
-  if (!win?.isVisible()) return;
+  if (!win?.isVisible() || !notificationHistory.length) return;
   if (notificationDrawer && !notificationDrawer.isDestroyed()) {
     placeNotificationDrawer();
     if (!notificationDrawer.webContents.isLoading()) {
@@ -1864,3 +1868,79 @@ ipcMain.on("drawer-hover", (event, active) => {
 ipcMain.on("drawer-open", (event, id) => {
   if (event.sender === notificationDrawer?.webContents && notificationHistory.some(item => item.id === id)) openNotification(id);
 });
+
+let activeGame = null, gameWindow = null, gameTimer, stopFrames, gameSensors;
+function stopGameMode() {
+  activeGame = null;
+  clearInterval(gameTimer);
+  gameSensors?.abort();
+  gameSensors = null;
+  stopFrames?.();
+  stopFrames = null;
+  if (gameWindow && !gameWindow.isDestroyed()) gameWindow.close();
+  gameWindow = null;
+}
+function syncGameMode() {
+  const next = gameMode.gameTarget(lastSystem, config);
+  if (next?.pid === activeGame?.pid) return;
+  stopGameMode();
+  if (!next) return;
+  activeGame = next;
+  const sensorController = gameSensors = new AbortController();
+  let display = targetDisplay();
+  if (Array.isArray(lastSystem.fgCenter) && lastSystem.fgCenter.length === 2) {
+    const [x, y] = lastSystem.fgCenter;
+    display = screen.getDisplayNearestPoint(screen.screenToDipPoint({ x, y }));
+  }
+  const width = Math.min(440, display.bounds.width);
+  const overlay = new BrowserWindow({
+    width, height: 34, x: display.bounds.x + Math.round((display.bounds.width - width) / 2), y: display.bounds.y,
+    title: "BayhanWinUİ | Oyun şeridi", frame: false, transparent: true, resizable: false,
+    skipTaskbar: true, focusable: false, hasShadow: false, show: false,
+    webPreferences: { sandbox: true, preload: path.join(__dirname, "game-strip-preload.js") },
+  });
+  gameWindow = overlay;
+  overlay.setAlwaysOnTop(true, "screen-saver");
+  overlay.setIgnoreMouseEvents(true);
+  const page = path.join(__dirname, "..", "renderer", "game-strip.html");
+  windowGuard.guard(overlay, page);
+  overlay.once("ready-to-show", () => { if (gameWindow === overlay) overlay.showInactive(); });
+  overlay.loadFile(page);
+  const sampler = gameMode.frameSampler();
+  const vendor = path.join(__dirname, "..", "vendor", "presentmon");
+  stopFrames = gameMode.capture(spawn, vendor, next.pid, sampler, message => {
+    if (activeGame === next) console.warn("Oyun FPS", message);
+  });
+  const cpu = () => os.cpus().reduce((sum, core) => ({
+    idle: sum.idle + core.times.idle,
+    total: sum.total + Object.values(core.times).reduce((a, b) => a + b, 0),
+  }), { idle: 0, total: 0 });
+  let previous = cpu(), temps = null, sensorAt = 0, sensorPending = false;
+  gameTimer = setInterval(async () => {
+    if (gameWindow !== overlay || overlay.isDestroyed()) return;
+    const current = cpu();
+    const delta = current.total - previous.total;
+    overlay.webContents.send("game-strip", {
+      fps: sampler.take(), cpu: delta > 0 ? Math.round(100 * (1 - (current.idle - previous.idle) / delta)) : null,
+      cpuTemp: temps?.cpu, gpuTemp: temps?.gpu, gpuLoad: temps?.gpuLoad, ram: Math.round(100 * (1 - os.freemem() / os.totalmem())),
+    });
+    previous = current;
+    if (!sensorPending && Date.now() - sensorAt >= 5000) {
+      sensorAt = Date.now();
+      sensorPending = true;
+      temps = await runScript("game-sensors.ps1", [], sensorController.signal);
+      sensorPending = false;
+    }
+  }, 1000);
+}
+
+function startPerformanceLog() {
+  if (!app.commandLine.hasSwitch("bayhan-metrics")) return;
+  const log = path.join(app.getPath("userData"), "bayhan-metrics.jsonl");
+  const write = () => fs.appendFile(log, JSON.stringify({
+    at: new Date().toISOString(), acceleration: app.isHardwareAccelerationEnabled(),
+    processes: app.getAppMetrics().map(p => ({ type: p.type, pid: p.pid, cpu: p.cpu, memory: p.memory })),
+  }) + "\n", error => { if (error) console.warn("metrics", error.message); });
+  write();
+  setInterval(write, 5000).unref();
+}

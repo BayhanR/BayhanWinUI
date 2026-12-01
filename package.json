@@ -26,6 +26,7 @@
       "hooks/**",
       "renderer/**",
       "assets/logo-apple/icon.ico",
+      "vendor/presentmon/**",
       "LICENSE"
     ],
     "win": {

@@ -26,6 +26,10 @@ public static class Fg {
   [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static int[] ForegroundCenter() {
+    RECT r;
+    return GetWindowRect(GetForegroundWindow(), out r) ? new[] { (r.L + r.R) / 2, (r.T + r.B) / 2 } : null;
+  }
   public static uint ForegroundPid() {
     IntPtr h = GetForegroundWindow();
     if (h == IntPtr.Zero) return 0;
@@ -90,7 +94,8 @@ while ($true) {
   }
   $windowTick++
   $fsPid = [Fg]::Fullscreen()
-  $own = $fsPid -and ((Get-Process -Id $fsPid).ProcessName -match '^(electron|islet)$')
+  $foreground = Get-Process -Id ([Fg]::ForegroundPid()) -ErrorAction SilentlyContinue
+  $own = $fsPid -and ($foreground.ProcessName -in 'electron','islet','BayhanWinUI')
   # change only after two equal readings, so a focus blip doesn't flash the notch
   $fsNow = [bool]($fsPid -and -not $own)
   if ($fsNow -eq $fsPrev) { $fsStable = $fsNow }
@@ -102,7 +107,11 @@ while ($true) {
     capture    = Captures
     hasBattery = [Fg]::HasBattery()
     fullscreen = $fsStable
-    app        = [string](Get-Process -Id ([Fg]::ForegroundPid())).ProcessName.ToLower() # what the pet acts out
+    gameFullscreen = [bool]($fsNow -and [int]$fsPid -eq [int]$foreground.Id)
+    app        = ([string]$foreground.ProcessName).ToLower()
+    fgPid      = [int]$foreground.Id
+    fgPath     = [string]$foreground.Path
+    fgCenter   = if ($fsNow) { ,([Fg]::ForegroundCenter()) }
   }
   $json = $state | ConvertTo-Json -Compress
   if ($json -ne $last) { $last = $json; Write-Output $json }

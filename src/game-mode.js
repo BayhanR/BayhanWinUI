@@ -1,0 +1,55 @@
+const { createInterface } = require("node:readline");
+const path = require("node:path");
+const BROWSER = /^(chrome|msedge|firefox|brave|opera|vivaldi|iexplore|browser|waterfox|librewolf|floorp|zen|arc|msedgewebview2)$/i;
+function gameTarget(state, config) {
+  if (!config.gameStrip || !(state?.gameFullscreen ?? state?.fullscreen) || !Number.isInteger(state.fgPid) || state.fgPid < 1) return null;
+  const name = String(state.app || "").replace(/\.exe$/i, "");
+  if (!name || BROWSER.test(name)) return null;
+  const file = String(state.fgPath || "").toLowerCase();
+  const tracked = String(config.gameExecutables || "").split(/[;,\n]/).some(v => v.trim().toLowerCase().replace(/\.exe$/, "") === name.toLowerCase());
+  if (!tracked && !/\\steamapps\\common\\/.test(file)) return null;
+  return { pid: state.fgPid, name };
+}
+function frameSampler() {
+  let header, chains = new Map();
+  return {
+    line(line) {
+      const cells = line.trim().replace(/^\uFEFF/, "").split(",");
+      if (cells.some(c => c.trim().toLowerCase() === "msbetweendisplaychange")) { header = cells.map(c => c.trim().toLowerCase()); return; }
+      if (!header) return;
+      const delta = Number(cells[header.indexOf("msbetweendisplaychange")]);
+      const key = cells[header.indexOf("swapchainaddress")] || "";
+      if (!(delta > 0 && delta < 5000)) return;
+      const chain = chains.get(key) || { count: 0, total: 0 };
+      chain.count++; chain.total += delta;
+      chains.set(key, chain);
+    },
+    take() {
+      const peak = [...chains.values()].sort((a, b) => b.count - a.count)[0];
+      chains = new Map();
+      return peak ? Math.round(1000 * peak.count / peak.total) : null;
+    },
+  };
+}
+function capture(spawn, resource, pid, sampler, warn) {
+  const exe = path.join(resource, "PresentMon.exe");
+  const session = "BayhanWinUI-" + process.pid + "-" + Date.now();
+  const proc = spawn(exe, [
+    "--process_id", String(pid), "--output_stdout", "--no_console_stats",
+    "--v1_metrics", "--exclude_dropped", "--no_track_input", "--no_track_gpu",
+    "--session_name", session, "--terminate_on_proc_exit",
+  ], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  const lines = createInterface({ input: proc.stdout });
+  lines.on("line", sampler.line);
+  proc.stderr.resume();
+  proc.on("error", error => warn(error.message));
+  proc.on("exit", code => { if (code) warn("PresentMon çıkış kodu " + code); });
+  return () => {
+    lines.close();
+    if (proc.exitCode !== null || !proc.pid) return;
+    const cleanup = spawn(exe, ["--session_name", session, "--terminate_existing_session"], { windowsHide: true, stdio: "ignore" });
+    cleanup.on("error", () => {});
+    setTimeout(() => proc.kill(), 600).unref();
+  };
+}
+module.exports = { gameTarget, frameSampler, capture };

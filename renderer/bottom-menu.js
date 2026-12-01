@@ -119,18 +119,8 @@ if (view === "tray") {
         symbol.textContent = item.title.trim().slice(0, 1).toLocaleUpperCase("tr-TR");
         button.append(symbol);
       }
-      let singleClick;
-      button.onclick = event => {
-        clearTimeout(singleClick);
-        const open = () => bar.action("background-open", item.id);
-        if (event.detail === 0) open();
-        else if (event.detail === 1) singleClick = setTimeout(open, 500);
-      };
-      button.ondblclick = () => {
-        clearTimeout(singleClick);
-        bar.action("native-tray");
-      };
-      button.oncontextmenu = event => { event.preventDefault(); clearTimeout(singleClick); showActions(item, button); };
+      button.onclick = () => bar.action("background-open", item.id);
+      button.oncontextmenu = event => { event.preventDefault(); showActions(item, button); };
       button.onkeydown = event => {
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
           event.preventDefault();

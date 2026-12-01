@@ -18,7 +18,7 @@ test("cursor outside shaped notch bounds triggers leave", () => {
 test("cursor inside open notification drawer counts as inside", () => {
   const drawer = { x: 1292, y: 6, width: 320, height: 310 };
   assert.strictEqual(isCursorInsideNotch({ x: 1400, y: 120 }, winBounds, shapeBox, drawer, false), true);
-  assert.strictEqual(isCursorInsideNotch({ x: 1700, y: 120 }, winBounds, shapeBox, drawer, true), true);
+  assert.strictEqual(isCursorInsideNotch({ x: 1700, y: 120 }, winBounds, shapeBox, drawer, true), false);
   assert.strictEqual(isCursorInsideNotch({ x: 1700, y: 120 }, winBounds, shapeBox, drawer, false), false);
 });
 

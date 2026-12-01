@@ -77,7 +77,16 @@ function watch(onNew) {
     }
   };
   poll();
-  setInterval(poll, 2000);
+  // The WAL can change without touching the primary SQLite file.
+  let pending;
+  try {
+    fs.watch(path.dirname(DB), (_event, file) => {
+      if (file && !String(file).startsWith(path.basename(DB))) return;
+      clearTimeout(pending);
+      pending = setTimeout(poll, 200);
+    });
+  } catch {}
+  setInterval(poll, 12000).unref(); // recover after missed Windows file events
 }
 
 // what Islet can offer for a toast (#225): its own link (opens the exact item), and whether the

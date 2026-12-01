@@ -70,8 +70,7 @@ notch.addEventListener("mouseleave", () => {
   window.bridge.hover(false);
   window.bridge.drawerVisible(false);
   clearTimeout(hoverTimer);
-  // an open permission card keeps the notch open
-  hoverTimer = setTimeout(() => { if (!perms.length) setOpen(false); }, 400);
+  hoverTimer = setTimeout(() => { if (!hovering) setOpen(false); }, 400);
 });
 // clicking anywhere outside takes focus from the window: shrink back to the pill
 window.addEventListener("blur", () => {
@@ -85,8 +84,7 @@ window.bridge.onNotchLeave?.(() => {
   window.bridge.hover(false);
   window.bridge.drawerVisible(false);
   clearTimeout(hoverTimer);
-  const editing = document.hasFocus() && !!document.activeElement?.closest?.("input, textarea, select, [contenteditable]");
-  if (!perms.length && !editing) setOpen(false);
+  setOpen(false);
 });
 window.bridge.onToggle(() => {
   if (theme.topAlwaysOpen) return;
@@ -586,6 +584,13 @@ function noArtAccent() {
   else document.documentElement.style.removeProperty("--accent");
 }
 // tint the notch with the album art's dominant colour
+let waveAccent = "#a1a1aa";
+function setAccent(value) {
+  waveAccent = value || "#a1a1aa";
+  if (value) document.documentElement.style.setProperty("--accent", value);
+  else document.documentElement.style.removeProperty("--accent");
+  wakeWave();
+}
 let accentRequest = 0; // only the newest cover may set it
 function accentFrom(src) {
   const mine = ++accentRequest;
@@ -605,7 +610,7 @@ function accentFrom(src) {
     }
     const k = 200 / Math.max(...best, 1);
     const [r, g, b] = best.map(v => Math.min(255, Math.round(v * Math.max(1, k))));
-    document.documentElement.style.setProperty("--accent", `rgb(${r},${g},${b})`);
+    setAccent(`rgb(${r},${g},${b})`);
   };
   img.src = src;
 }
@@ -615,7 +620,9 @@ window.bridge.onLyrics(l => { lyricLines = l; lyricNow = ""; render(); });
 
 // sets text only when it differs, so a twice-a-second refresh doesn't relayout an idle notch
 const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+function rendererVisible() { return !document.hidden && !notch.classList.contains("hidden"); }
 function render() {
+  if (!rendererVisible()) return;
   const now = Date.now();
   // time column: clock, and under it the date, or the volume right after a scroll
   const d = new Date(), date = $("date");
@@ -623,6 +630,7 @@ function render() {
   setText($("clock"), d.toLocaleTimeString("tr-TR", { hour: "numeric", minute: "2-digit" }));
   setText($("rowTime"), $("clock").textContent); // stands in for the music bars while no song plays
   setText($("pillTime"), $("clock").textContent);
+  if (notch.classList.contains("open")) drawOverview();
   setText(date, showVol ? `Ses %${Math.round(volume * 100)}` : d.toLocaleDateString("tr-TR", { weekday: "short", day: "numeric", month: "short" }));
   date.classList.toggle("vol", showVol);
 
@@ -722,7 +730,7 @@ function render() {
   notch.classList.toggle("eq", !!track?.playing && now - loudAt < 3000); // the little equalizer shows only while sound comes out
   notch.classList.toggle("idle", theme.idleHide && !busy);
   updatePet(now, busy);
-  fitPill();
+  schedulePillFit();
 }
 // the pet: its mood follows music, the focus timer, pop-ups, a low battery, and how long nothing has happened
 function updatePet(now, busy) {
@@ -973,7 +981,12 @@ function petShow(now, mood, busy) {
 }
 window.bridge.onPetScene?.(name => { if (pillClosed() && petScene(name)) showAt = Date.now(); });
 // closed pill: as wide as what it shows, no empty black on either side
-let fittedPillWidth = 0;
+let fittedPillWidth = 0, fitPending = false;
+function schedulePillFit() {
+  if (fitPending || !rendererVisible() || notch.classList.contains("open")) return;
+  fitPending = true;
+  requestAnimationFrame(() => { fitPending = false; if (rendererVisible()) fitPill(); });
+}
 function fitPill() {
   const pill = document.querySelector(".pill"), ps = getComputedStyle(pill);
   const items = [...pill.children].filter(el => el.offsetWidth && getComputedStyle(el).visibility !== "hidden");
@@ -986,7 +999,8 @@ function fitPill() {
     notch.style.setProperty("--pill-w", `${next}px`);
   }
 }
-setInterval(render, 500);
+setInterval(() => { if (rendererVisible()) render(); }, 1000);
+document.addEventListener("visibilitychange", () => { if (rendererVisible()) { render(); renderAlbum(); wakeWave(); } });
 render();
 
 // ---- wave from Spotify's own audio: 24 frequency bands from spotify-audio.ps1 ----
@@ -1012,9 +1026,13 @@ function drawWave(cv, n, gap, accent) {
 const waves = [[$("mini"), 6], [$("wave"), 7]];
 let waveRunning = false, waveVersion = 0;
 function wakeWave() {
-  if (!waveRunning) { waveRunning = true; requestAnimationFrame(frame); }
+  if (rendererVisible() && !waveRunning) { waveRunning = true; requestAnimationFrame(frame); }
 }
-function frame() {
+let lastWaveFrame = -Infinity;
+function frame(now) {
+  if (!rendererVisible()) { waveRunning = false; return; }
+  if (now - lastWaveFrame < 33) { requestAnimationFrame(frame); return; }
+  lastWaveFrame = now;
   const live = !!track?.playing && !!levels;
   let moved = false;
   for (let k = 0; k < bars.length; k++) {
@@ -1024,18 +1042,19 @@ function frame() {
   }
   if (moved) waveVersion++;
   if (!notch.classList.contains("hidden")) {
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent");
+    const accent = waveAccent;
     for (const [cv, n] of waves) {
-      if (!cv.offsetWidth || (cv.drawn === waveVersion && cv.accent === accent)) continue;
+      if (cv.drawn === waveVersion && cv.accent === accent) continue;
+      if (!cv.offsetWidth) continue;
       drawWave(cv, n, 3, accent);
       cv.drawn = waveVersion; cv.accent = accent;
     }
   }
-  if (moved || live) requestAnimationFrame(frame);
+  if (moved) requestAnimationFrame(frame);
   else waveRunning = false;
 }
 wakeWave();
-setInterval(wakeWave, 500); // playback and accent changes
+
 new MutationObserver(wakeWave).observe(notch, { attributes: true, attributeFilter: ["class"] }); // open / closed / hidden
 
 // ---- mic / camera / screen capture in use ----
@@ -1080,7 +1099,6 @@ function renderAlbum() {
   $("aQueue").replaceChildren(...(q.length ? [Object.assign(document.createElement("small"), { textContent: "Sıradaki parçalar" })] : []),
     ...q.map(s => Object.assign(document.createElement("li"), { textContent: `${s.title} · ${s.artist}` })));
 }
-setInterval(renderAlbum, 500);
 
 // ---- Do Not Disturb ----
 window.bridge.onDnd(on => {
@@ -1097,10 +1115,36 @@ function drawHello() {
 }
 
 // ---- tools: one panel at a time, in the tall view with the dock under it ----
-let lastWheelChange = -Infinity;
+let lastWheelChange = -Infinity, overviewIndex = 0;
+const overviewCards = () => [
+  ["Saat", $("clock").textContent, new Date().toLocaleDateString("tr-TR", { day: "numeric", month: "long" })],
+  ["Pil", !$("batt").hidden ? $("batt").textContent : "—", "Güç durumu"],
+  ["Müzik", track?.title || "Çalmıyor", track?.artist || "Medya"],
+];
+function drawOverview() {
+  const [title, value, hint] = overviewCards()[overviewIndex];
+  setText($("overviewTitle"), title);
+  setText($("overviewValue"), value || "—");
+  setText($("overviewHint"), hint);
+}
 notch.addEventListener("wheel", event => {
   if (!notch.classList.contains("open") || !event.deltaY || event.ctrlKey || event.altKey) return;
   if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+  if (event.target.closest("#qMixer")) {
+    event.preventDefault();
+    const items = [...$("qMixer").querySelectorAll("li[data-app]")];
+    if (!items.length) return;
+    const row = event.target.closest("li[data-app]");
+    const current = $("qMixer").querySelector(".wheel-selected") || row;
+    const index = Math.max(0, items.indexOf(current));
+    const next = items[Math.max(0, Math.min(items.length - 1, index + Math.sign(event.deltaY)))];
+    current?.classList.remove("wheel-selected");
+    next.classList.add("wheel-selected");
+    next.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const left = event.target.closest("#notchOverview");
+  if (!left && !event.target.closest("#music, #dock")) return;
   for (let node = event.target; node && node !== notch; node = node.parentElement) {
     if (node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY)) {
       event.stopPropagation();
@@ -1112,6 +1156,11 @@ notch.addEventListener("wheel", event => {
   const now = performance.now();
   if (now - lastWheelChange < 260) return;
   lastWheelChange = now;
+  if (left) {
+    overviewIndex = (overviewIndex + Math.sign(event.deltaY) + 3) % 3;
+    drawOverview();
+    return;
+  }
   const tools = [null, ...[...$("dock").querySelectorAll("[data-panel]")].map(button => button.dataset.panel)];
   const next = (Math.max(0, tools.indexOf(openPanel)) + Math.sign(event.deltaY) + tools.length) % tools.length;
   showPanel(tools[next], false);
@@ -1200,19 +1249,31 @@ function mixerDo(app, kind, value) {
   return (kind ? window.bridge.mixerSet(app, kind, value) : window.bridge.mixerGet()).then(list => { if (seq === mixerSeq) drawMixer(list); });
 }
 function closeMixer() { $("qMixer").hidden = true; $("qTiles").hidden = false; $("qMixBtn").setAttribute("aria-expanded", false); }
-$("qMixBtn").onclick = e => {
-  e.preventDefault(); // inside the volume label: don't focus the slider
-  const open = $("qMixer").hidden;
+function toggleApplicationMixer() {
+  const open = openPanel !== "dashPanel" || $("qMixer").hidden;
+  if (openPanel !== "dashPanel") showPanel("dashPanel", false);
   $("qMixer").hidden = !open;
   $("qMixBtn").setAttribute("aria-expanded", open);
-  $("qTiles").hidden = open; // the apps take the tiles' place, the panel has no room for both
+  $("qTiles").hidden = open;
   if (open) mixerDo();
+}
+const appsGrip = $("appsGrip");
+let gripStart = null;
+appsGrip.onpointerdown = event => {
+  if (event.button !== 0) return;
+  gripStart = event.screenY;
+  appsGrip.setPointerCapture(event.pointerId);
 };
+appsGrip.onpointermove = event => {
+  if (gripStart === null || Math.abs(event.screenY - gripStart) < 14) return;
+  gripStart = null;
+  toggleApplicationMixer();
+};
+appsGrip.onpointerup = appsGrip.onpointercancel = () => { gripStart = null; };
+appsGrip.onclick = event => { if (event.detail === 0) toggleApplicationMixer(); };
 // while it's open, apps that start or stop playing show up within a few seconds
-setInterval(() => { if (openPanel === "dashPanel" && !$("qMixer").hidden && !document.hidden) mixerDo(); }, 4000);
 for (const b of document.querySelectorAll("[data-panel]")) b.onclick = () => showPanel(b.dataset.panel, !b.closest(".dock"));
 $("dockMore").onclick = () => window.bridge.openSettings();
-setInterval(() => { if (openPanel === "clockPanel") drawClocks(); else if (openPanel === "timerPanel") drawTimer(); else if (openPanel === "sysPanel") drawSys(); }, 1000);
 // panels close with the notch
 new MutationObserver(() => { if (!notch.classList.contains("open")) showPanel(null); })
   .observe(notch, { attributes: true, attributeFilter: ["class"] });
@@ -1388,7 +1449,7 @@ window.bridge.onTheme(t => {
     notch.dataset.shape = t.studio.pillShape;
     root.dataset.motion = t.studio.motion;
   }
-  if (t.accent !== "album") document.documentElement.style.setProperty("--accent", t.accent);
+  if (t.accent !== "album") setAccent(t.accent);
   else if (track?.art) accentFrom(track.art);
   else noArtAccent();
   render();
@@ -1709,13 +1770,40 @@ async function drawLimits(force) {
 }
 function short(n) { return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n); }
 
-// a custom pet's sprite sheet steps through its frames; the cat animates with CSS instead
-// only the pet on screen is animated: the pill's while closed, the walker in the open view
-setInterval(() => {
-  if (!theme.petPack || theme.pet === false || document.hidden) return;
-  const open = notch.classList.contains("open");
-  window.Pet.tick([open ? (notch.classList.contains("dash") ? null : $("fullPet")) : notch.classList.contains("showtime") ? $("stagePet") : $("pillPet")].filter(Boolean), Date.now());
-}, 125);
+let clockTick = null, petTick = null, mixerAt = 0;
+function drawVisiblePanel() {
+  render();
+  if (!notch.classList.contains("open")) return;
+  renderAlbum();
+  if (openPanel === "clockPanel") drawClocks();
+  else if (openPanel === "timerPanel") drawTimer();
+  else if (openPanel === "sysPanel") drawSys();
+  else if (openPanel === "dashPanel" && !$("qMixer").hidden && Date.now() - mixerAt >= 4000) {
+    mixerAt = Date.now();
+    mixerDo();
+  }
+}
+function syncRenderTimers() {
+  const visible = rendererVisible();
+  if (visible && clockTick === null) {
+    drawVisiblePanel();
+    wakeWave();
+    clockTick = setInterval(drawVisiblePanel, 1000);
+  } else if (!visible && clockTick !== null) {
+    clearInterval(clockTick);
+    clockTick = null;
+  }
+  const animate = visible && theme.petPack && theme.pet !== false;
+  if (animate && petTick === null) petTick = setInterval(() => {
+    const node = notch.classList.contains("open") ? (notch.classList.contains("dash") ? null : $("fullPet")) :
+      notch.classList.contains("showtime") ? $("stagePet") : $("pillPet");
+    if (node) window.Pet.tick([node], Date.now());
+  }, 125);
+  else if (!animate && petTick !== null) { clearInterval(petTick); petTick = null; }
+}
+document.addEventListener("visibilitychange", syncRenderTimers);
+new MutationObserver(syncRenderTimers).observe(notch, { attributes: true, attributeFilter: ["class"] });
+syncRenderTimers();
 
 // ---- the window's shape follows the notch (shape.js in main): only the notch takes the mouse, so a file
 // dragged onto the pill lands without hovering first. Sent on every size change, also mid-animation ----

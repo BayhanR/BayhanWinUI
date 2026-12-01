@@ -24,47 +24,74 @@ function measure() {
   api.action("measure", controls + Math.max(0, columns - 1) * 2 + 18);
 }
 let displayed = "";
-function drawWindows(list) {
-  if (!Array.isArray(list)) return;
-  const signature = JSON.stringify(list);
-  if (signature === displayed) return;
-  displayed = signature;
-  appList.replaceChildren(...list.map(item => {
-    const button = document.createElement("button");
-    button.className = "window";
+const windowButtons = new Map();
+function buildWindowButton(item) {
+  const button = document.createElement("button");
+  button.className = "window";
+  button.dataset.key = `${item.id}:${item.handle}`;
+  button.onclick = () => {
+    button.getAnimations().forEach(animation => animation.cancel());
+    if (document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      button.animate([{ transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], {duration: 230, easing: "ease-out"});
+    }
+    api.action("activate", Number(button.dataset.id));
+  };
+  function openWindowMenu(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = button.getBoundingClientRect();
+    api.action("window-menu", { id: Number(button.dataset.id), anchor: rect.x + rect.width / 2 });
+  }
+  button.oncontextmenu = openWindowMenu;
+  button.onkeydown = event => {
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openWindowMenu(event);
+  };
+  return button;
+}
+function syncWindowButton(button, item) {
+  button.dataset.id = String(item.id);
+  if (button.title !== item.title) {
     button.title = item.title;
     button.setAttribute("aria-label", item.title);
-    if (item.icon) {
+  }
+  const nextIcon = item.icon || "";
+  if (button.dataset.icon !== nextIcon) {
+    button.dataset.icon = nextIcon;
+    if (nextIcon) {
       const img = document.createElement("img");
-      img.src = item.icon;
+      img.src = nextIcon;
       img.alt = "";
-      button.append(img);
+      button.replaceChildren(img);
     } else {
       const symbol = document.createElement("span");
       symbol.className = "generic-app";
       symbol.textContent = item.title.trim().slice(0, 1).toLocaleUpperCase("tr-TR");
       symbol.setAttribute("aria-hidden", "true");
-      button.append(symbol);
+      button.replaceChildren(symbol);
     }
-    button.onclick = () => {
-      button.getAnimations().forEach(animation => animation.cancel());
-      if (document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        button.animate([{ transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], {duration: 230, easing: "ease-out"});
-      }
-      api.action("activate", item.id);
-    };
-    function openWindowMenu(event) {
-      event.preventDefault();
-      event.stopPropagation();
-      const rect = button.getBoundingClientRect();
-      api.action("window-menu", { id: item.id, anchor: rect.x + rect.width / 2 });
+  }
+  return button;
+}
+function drawWindows(list) {
+  if (!Array.isArray(list)) return;
+  const signature = JSON.stringify(list);
+  if (signature === displayed) return;
+  displayed = signature;
+  const activeKeys = new Set();
+  const nodes = list.map(item => {
+    const key = `${item.id}:${item.handle}`;
+    activeKeys.add(key);
+    let button = windowButtons.get(key);
+    if (!button) {
+      button = buildWindowButton(item);
+      windowButtons.set(key, button);
     }
-    button.oncontextmenu = openWindowMenu;
-    button.onkeydown = event => {
-      if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openWindowMenu(event);
-    };
-    return button;
-  }));
+    return syncWindowButton(button, item);
+  });
+  for (const key of windowButtons.keys()) {
+    if (!activeKeys.has(key)) windowButtons.delete(key);
+  }
+  appList.replaceChildren(...nodes);
   appList.hidden = list.length === 0;
   measure();
 }

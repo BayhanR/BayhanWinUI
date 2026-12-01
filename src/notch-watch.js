@@ -1,7 +1,7 @@
 // Pure helpers for keeping the shaped top notch from staying stuck open when the
 // pointer leaves or focus is elsewhere.
 
-function isCursorInsideNotch(cursor, winBounds, shapeBox, drawerBounds = null, drawerHovered = false, pad = 4) {
+function isCursorInsideNotch(cursor, winBounds, shapeBox, drawerBounds = null, _drawerHovered = false, pad = 4) {
   if (!cursor || !winBounds) return false;
   const box = shapeBox && Number.isFinite(shapeBox.width) && Number.isFinite(shapeBox.height)
     ? shapeBox
@@ -12,7 +12,6 @@ function isCursorInsideNotch(cursor, winBounds, shapeBox, drawerBounds = null, d
   const bottom = winBounds.y + (box.y || 0) + box.height + pad;
   if (cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom) return true;
   if (drawerBounds && Number.isFinite(drawerBounds.width) && Number.isFinite(drawerBounds.height)) {
-    if (drawerHovered) return true;
     if (cursor.x >= drawerBounds.x - pad && cursor.x <= drawerBounds.x + drawerBounds.width + pad &&
         cursor.y >= drawerBounds.y - pad && cursor.y <= drawerBounds.y + drawerBounds.height + pad) {
       return true;

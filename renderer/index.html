@@ -73,8 +73,10 @@
     <i class="bhwave" aria-hidden="true"></i>
   </div>
 
+  <button id="appsGrip" type="button" aria-label="Uygulama sesleri" title="Uygulamaları açmak için aşağı çek"></button>
   <div class="full">
     <div class="claude" aria-live="polite">
+      <div id="notchOverview" aria-label="Genel bilgiler"><small id="overviewTitle">Genel</small><strong id="overviewValue"></strong><span id="overviewHint"></span></div>
       <div class="who">
         <i class="dot" aria-hidden="true"></i>
         <button class="project" id="cProject" title="Proje klasörünü aç">Claude</button>
@@ -91,7 +93,7 @@
         </div>
       </div>
     </div>
-    <div class="music" id="music" title="Spotify sesini değiştirmek için kaydır">
+    <div class="music" id="music" title="Menüler arasında geçmek için kaydır">
       <section class="panel" id="searchPanel" hidden aria-label="Ara">
         <input id="searchInput" type="search" placeholder="Uygulamaları, ayarları, panoyu ve notları ara" autocomplete="off" spellcheck="false" aria-label="Ara">
         <ol id="searchList" role="listbox" aria-label="Sonuçlar"></ol>
@@ -196,7 +198,7 @@
           <button data-q="lid" aria-pressed="false" title="Prize takılıyken kapak kapalı olsa da çalışmaya devam et"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10"/><path d="M2 20h20"/><path d="M12 8v4"/><path d="M10 10h4"/></svg><span>Kapak kapalıyken çalış</span></button>
         </div>
         <label class="qslide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg><input type="range" id="qBright" min="0" max="100" aria-label="Parlaklık"><output id="qBrightN">0</output></label>
-        <label class="qslide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg><input type="range" id="qVol" min="0" max="100" aria-label="Ses"><output id="qVolN">0</output><button type="button" class="qmixbtn" id="qMixBtn" aria-expanded="false" aria-controls="qMixer" title="Uygulama başına ses"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Uygulamalar</span></button></label>
+        <label class="qslide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg><input type="range" id="qVol" min="0" max="100" aria-label="Ses"><output id="qVolN">0</output><button type="button" class="qmixbtn" id="qMixBtn" hidden aria-expanded="false" aria-controls="qMixer" title="Uygulama başına ses"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Uygulamalar</span></button></label>
         <ul class="qmixer" id="qMixer" hidden aria-label="Uygulama başına ses"></ul>
       </section>
       <div class="albumv" id="albumv" hidden>

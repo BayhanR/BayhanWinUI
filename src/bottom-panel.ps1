@@ -35,27 +35,62 @@ using System;
 using System.Runtime.InteropServices;
 public static class BayhanWindowAction {
     [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr handle, int command);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr handle, int command);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr handle);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr handle, bool fAltTab);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     public static bool Request(long handle, uint processId, bool close) {
         var window = new IntPtr(handle);
+        if (!IsWindow(window)) return false;
         uint owner;
-        if (GetWindowThreadProcessId(window, out owner) == 0 || owner != processId) return false;
+        uint targetThread = GetWindowThreadProcessId(window, out owner);
+        if (targetThread == 0 || owner != processId) return false;
         if (close) return PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
-        ShowWindowAsync(window, IsIconic(window) ? 9 : 5);
-        return SetForegroundWindow(window);
+        if (IsIconic(window)) ShowWindow(window, 9);
+        else ShowWindow(window, 5);
+        IntPtr fg = GetForegroundWindow();
+        uint foregroundOwner;
+        uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out foregroundOwner) : 0;
+        uint curThread = GetCurrentThreadId();
+        bool attachedFg = false, attachedTarget = false;
+        try {
+            if (fgThread != 0 && fgThread != curThread) attachedFg = AttachThreadInput(curThread, fgThread, true);
+            if (targetThread != 0 && targetThread != curThread && targetThread != fgThread) attachedTarget = AttachThreadInput(curThread, targetThread, true);
+            BringWindowToTop(window);
+            SetForegroundWindow(window);
+        } finally {
+            if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
+            if (attachedFg) AttachThreadInput(curThread, fgThread, false);
+        }
+        if (GetForegroundWindow() != window) SwitchToThisWindow(window, true);
+        if (GetForegroundWindow() != window) {
+            keybd_event(0x12, 0, 0, UIntPtr.Zero);
+            keybd_event(0x12, 0, 2, UIntPtr.Zero);
+            BringWindowToTop(window);
+            SetForegroundWindow(window);
+        }
+        return GetForegroundWindow() == window || !IsIconic(window);
     }
 }
 "@
         $done = [BayhanWindowAction]::Request($ExpectedHandle, [uint32]$WindowProcessId, ($Action -eq 'close'))
         if (!$done -and $Action -eq 'activate') {
             $process = Get-Process -Id $WindowProcessId -ErrorAction SilentlyContinue
-            if ($process -and $process.MainWindowHandle.ToInt64() -eq $ExpectedHandle) {
-                $done = (New-Object -ComObject WScript.Shell).AppActivate($WindowProcessId)
+            if ($process -and $process.MainWindowHandle -ne 0) {
+                $done = [BayhanWindowAction]::Request($process.MainWindowHandle.ToInt64(), [uint32]$WindowProcessId, $false)
+                if (!$done) { $done = (New-Object -ComObject WScript.Shell).AppActivate($WindowProcessId) }
             }
         }
         ConvertTo-Json -InputObject $done -Compress

@@ -12,7 +12,7 @@ const piece = source.slice(start, source.indexOf("let lyricLines", start));
 function setup() {
   const images = [], writes = [];
   const context = {
-    theme: { accent: "album" },
+    theme: { accent: "album" }, wakeWave() {},
     Image: function () { images.push(this); },
     document: {
       createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data: [255, 0, 0, 255] }) }) }),
