@@ -57,7 +57,7 @@ notch.addEventListener("mouseenter", () => {
   clearTimeout(hoverTimer);
   // over a pop-up: keep it readable and clickable instead of expanding
   if (notch.classList.contains("toast")) return;
-  hoverTimer = setTimeout(() => setOpen(true), 120);
+  hoverTimer = setTimeout(() => { if (!notch.classList.contains("toast")) setOpen(true); }, 120);
 });
 notch.addEventListener("mouseleave", () => {
   hovering = false;
@@ -131,13 +131,16 @@ function nextToast() {
     $("tActs").querySelector('[data-act="dismiss"]').hidden = !t.actions.dismiss;
   }
   if (t.bar != null) $("tFill").style.width = Math.round(t.bar * 100) + "%";
-  // grow to fit the whole message (window is 190 tall)
-  notch.style.setProperty("--toast-h", Math.min(180, Math.max(62, notch.querySelector(".tmeta").scrollHeight + 20)) + "px");
+  const copy = $("tCopy");
+  copy.scrollTop = 0;
+  // The copy area caps its own height. The footer always fits below it.
+  notch.style.setProperty("--toast-h", Math.max(62, notch.querySelector(".tmeta").scrollHeight + 20) + "px");
+  copy.tabIndex = copy.scrollHeight > copy.clientHeight ? 0 : -1;
   notch.classList.add("toast");
   current = t;
   const end = () => {
     // hovered pop-ups wait for the pointer to leave
-    if (hovering && !notch.classList.contains("open")) { toastTimer = setTimeout(end, 500); return; }
+    if ((hovering || document.activeElement?.closest(".toastv")) && !notch.classList.contains("open")) { toastTimer = setTimeout(end, 500); return; }
     endToast();
   };
   toastTimer = setTimeout(end, t.ms || Math.min(12000, 4500 + 40 * (t.body || "").length)); // longer text stays longer
@@ -149,7 +152,9 @@ function endToast() {
   notch.classList.remove("toast");
   setTimeout(nextToast, 450);
 }
-$("notch").querySelector(".toastv").addEventListener("click", () => {
+$("notch").querySelector(".toastv").addEventListener("click", event => {
+  const copy = event.target.closest(".tcopy");
+  if (copy && (copy.scrollHeight > copy.clientHeight || window.getSelection()?.toString())) return;
   if (current?.update) window.bridge.installUpdate();
   else if (current?.link) window.bridge.joinMeeting(current.link);
   else if (current?.open) window.bridge.openLink(current.open);

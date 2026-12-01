@@ -49,9 +49,11 @@
   <div class="toastv" role="status" aria-live="polite">
     <span class="badge" id="tBadge"></span>
     <div class="tmeta">
-      <small id="tApp"></small>
-      <b id="tTitle"></b>
-      <span id="tBody"></span>
+      <div class="tcopy" id="tCopy" tabindex="-1" role="region" aria-label="Bildirim metni">
+        <small id="tApp"></small>
+        <b id="tTitle"></b>
+        <span id="tBody"></span>
+      </div>
       <i class="tbar" id="tBar" hidden><i id="tFill"></i></i>
       <div class="tacts" id="tActs" hidden>
         <button type="button" data-act="open">Aç</button>
