@@ -111,4 +111,9 @@ function forSpotify() {
   return cache.get("spotify");
 }
 
-module.exports = { forNotification, forSpotify };
+async function forExecutable(file) {
+  const packaged = file.match(/^(.+\\WindowsApps\\[^\\]+)\\/i);
+  return (packaged && packageLogo(packaged[1])) || fromShell(file);
+}
+
+module.exports = { forNotification, forSpotify, forExecutable };

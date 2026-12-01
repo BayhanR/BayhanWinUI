@@ -10,6 +10,16 @@ using System.Text;
 public static class Fg {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct PowerStatus {
+    public byte Ac, BatteryFlag, Percent, Saver;
+    public int Life, FullLife;
+  }
+  [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out PowerStatus power);
+  public static bool HasBattery() {
+    PowerStatus power;
+    return GetSystemPowerStatus(out power) && power.BatteryFlag != 255 && (power.BatteryFlag & 128) == 0 && power.Percent <= 100;
+  }
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
@@ -90,6 +100,7 @@ while ($true) {
     cam        = InUse "webcam"
     screen     = [string[]]@(@(InUse "graphicsCaptureProgrammatic") + @(InUse "graphicsCaptureWithoutBorder") | Where-Object { $_ } | Select-Object -Unique)
     capture    = Captures
+    hasBattery = [Fg]::HasBattery()
     fullscreen = $fsStable
     app        = [string](Get-Process -Id ([Fg]::ForegroundPid())).ProcessName.ToLower() # what the pet acts out
   }

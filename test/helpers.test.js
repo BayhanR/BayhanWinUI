@@ -21,6 +21,7 @@ test("one process carries tagged media and system lines", { skip: process.platfo
     const line = tag => JSON.parse(out.split(/\r?\n/).find(l => l.startsWith(tag)).slice(2));
     assert.ok("active" in line("M "));
     assert.ok("fullscreen" in line("S "));
+    assert.strictEqual(typeof line("S ").hasBattery, "boolean");
   } finally { p.kill(); }
 });
 

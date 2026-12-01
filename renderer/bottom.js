@@ -42,6 +42,7 @@ function drawWindows(list) {
     } else {
       const symbol = document.createElement("span");
       symbol.className = "generic-app";
+      symbol.textContent = item.title.trim().slice(0, 1).toLocaleUpperCase("tr-TR");
       symbol.setAttribute("aria-hidden", "true");
       button.append(symbol);
     }

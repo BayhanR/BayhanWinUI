@@ -92,9 +92,15 @@ if (view === "tray") {
     for (const icon of list.querySelectorAll("button")) icon.setAttribute("aria-pressed", String(icon === button));
     actions.hidden = false;
     feedback.textContent = item.title;
+    fitTray();
     document.querySelector("#tray-open").focus();
   }
+  function fitTray() {
+    const height = Math.ceil(activePanel.getBoundingClientRect().height) + 22;
+    bar.action("tray-size", Math.max(80, Math.min(230, height)));
+  }
   feedback.textContent = "Yükleniyor…";
+  fitTray();
   bar.action("background-list").then(apps => {
     feedback.textContent = apps?.length ? "" : "Algılanan arka plan simgesi yok.";
     for (const item of apps ?? []) {
@@ -110,6 +116,7 @@ if (view === "tray") {
       } else {
         const symbol = document.createElement("span");
         symbol.className = "generic-app";
+        symbol.textContent = item.title.trim().slice(0, 1).toLocaleUpperCase("tr-TR");
         button.append(symbol);
       }
       button.onclick = () => bar.action("background-open", item.id);
@@ -122,5 +129,6 @@ if (view === "tray") {
       };
       list.append(button);
     }
-  }).catch(() => { feedback.textContent = "Arka plan uygulamaları okunamadı."; });
+    fitTray();
+  }).catch(() => { feedback.textContent = "Arka plan uygulamaları okunamadı."; fitTray(); });
 }

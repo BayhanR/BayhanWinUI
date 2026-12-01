@@ -226,7 +226,8 @@ function battIcon(level, charging) {
   const w = Math.max(1, Math.round(14 * level));
   return `<svg viewBox="0 0 20 10" aria-hidden="true"><rect class="shell" x=".5" y=".5" width="16" height="9" rx="2.5"/><rect class="cap" x="17.5" y="3" width="1.5" height="4" rx=".7"/><rect class="lvl" x="1.5" y="1.5" width="${w}" height="7" rx="1.5"/>${charging ? '<path class="bolt" d="M10.2 .4 5.4 5.8h2.9L7.2 9.6 12 4.2H9.1z"/>' : ""}</svg>`;
 }
-let battery = null;
+let battery = null, batteryAvailable = false;
+let updateBattery = () => {};
 // plug in / unplug: black hole. Only real transitions play (first report just sets the state),
 // flaky connectors are debounced, and a new event interrupts whatever is playing
 let ac = null, acTimer;
@@ -236,13 +237,17 @@ window.bridge.onPower(({ ac: now }) => {
     if (ac === null || now === ac) { ac = now; return; }
     ac = now;
     if (now) plugAt = Date.now();
-    if (theme?.powerAnim === false) return;
+    if (!batteryAvailable || theme?.powerAnim === false) return;
     if (!notch.classList.contains("hidden")) window.BlackHole.play(notch, now ? "on" : "off", battery?.level, { subtle: theme?.powerAnimStyle === "subtle" });
   }, 200);
 });
 navigator.getBattery?.().then(b => {
   battery = b;
-  const show = () => {
+  const show = updateBattery = () => {
+    const visible = batteryAvailable && theme.showBattery === true;
+    $("batt").hidden = !visible;
+    $("pillBatt").hidden = !visible;
+    if (!visible) { $("power").textContent = ""; return; }
     const pct = Math.round(b.level * 100);
     for (const el of [$("batt"), $("pillBatt")]) {
       // rebuilt only when it changes: a new icon restarts its glow, and Windows sends time updates often
@@ -252,12 +257,10 @@ navigator.getBattery?.().then(b => {
       el.classList.toggle("low", !b.charging && b.level <= 0.2);
       el.title = b.charging ? `Charging, ${pct}%` : `Battery ${pct}%`;
     }
-    $("batt").hidden = false;
     // Windows' own estimate, once it has one (Infinity until then)
     const left = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
     const est = b.charging ? b.chargingTime : b.dischargingTime, known = Number.isFinite(est) && est > 0;
     $("power").textContent = b.charging ? (b.level >= 1 ? "Fully charged" : known ? `Full in ${left(est)}` : "Charging") : known ? `${left(est)} left` : "On battery";
-    $("pillBatt").hidden = !b.charging; // pill only shows it while plugged in
   };
   show();
   b.addEventListener("chargingchange", show);
@@ -267,7 +270,7 @@ navigator.getBattery?.().then(b => {
   // one short pop on plug-in, no loop
   let popTimer;
   b.addEventListener("chargingchange", () => {
-    if (!b.charging) return;
+    if (!batteryAvailable || !theme.showBattery || !b.charging) return;
     for (const el of [$("batt"), $("pillBatt")]) el.classList.add("plugged");
     clearTimeout(popTimer);
     popTimer = setTimeout(() => { for (const el of [$("batt"), $("pillBatt")]) el.classList.remove("plugged"); }, 700);
@@ -275,7 +278,7 @@ navigator.getBattery?.().then(b => {
   let warned = false;
   const pct = () => `${Math.round(b.level * 100)}%`;
   b.addEventListener("levelchange", () => {
-    if (!b.charging && b.level <= 0.2 && !warned) { warned = true; toast({ app: "Battery", svg: NOTE_ICONS.batteryLow, color: "#d1453b", title: "Battery low", body: `${pct()} left. Plug in soon.` }); }
+    if (batteryAvailable && theme.showBattery && !b.charging && b.level <= 0.2 && !warned) { warned = true; toast({ app: "Battery", svg: NOTE_ICONS.batteryLow, color: "#d1453b", title: "Battery low", body: `${pct()} left. Plug in soon.` }); }
     if (b.level > 0.25) warned = false;
   });
 });
@@ -695,7 +698,7 @@ function render() {
   }
 
   // idle: nothing playing, Claude quiet, nothing to show -> a thin line (if enabled)
-  const busy = notch.dataset.clock === "top" || track?.playing || chip || (s && (now - s.time < 60000 || s.status === "waiting"))
+  const busy = notch.dataset.clock !== "bottom" || !$("pillBatt").hidden || track?.playing || chip || (s && (now - s.time < 60000 || s.status === "waiting"))
     || notch.classList.contains("talking") || notch.classList.contains("bh") || $("pillPriv").childElementCount || !$("pillMoon").hasAttribute("hidden");
   notch.classList.toggle("quiet", !busy); // plain black pill, just the dot
   notch.classList.toggle("playing", !!track?.playing);
@@ -1020,6 +1023,7 @@ new MutationObserver(wakeWave).observe(notch, { attributes: true, attributeFilte
 
 // ---- mic / camera / screen capture in use ----
 window.bridge.onSystem(d => {
+  if (batteryAvailable !== (d.hasBattery === true)) { batteryAvailable = d.hasBattery === true; updateBattery(); }
   fgApp = d.app || "";
   captures = Array.isArray(d.capture) ? d.capture : [];
   const kinds = [["mic", "Microphone", d.mic], ["cam", "Camera", d.cam], ["screen", "Screen capture", d.screen]];
@@ -1332,6 +1336,7 @@ window.bridge.onScreenshot(d => toast({ id: d.id, app: "Ekran görüntüsü", sv
 window.bridge.onTheme(t => {
   theme = t;
   notch.dataset.clock = t.clockPanel;
+  updateBattery();
   // Theme Studio (#222): colour tokens, shape and motion
   if (t.studio) {
     const root = document.documentElement;

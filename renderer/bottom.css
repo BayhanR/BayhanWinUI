@@ -114,3 +114,11 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 #application-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #application button[data-action="window-close"] { color: #ff7779; }
 :root[data-theme="white"] #application button[data-action="window-close"] { color: #9c2028; }
+
+.search-button { display: inline-flex; gap: 5px; align-items: center; padding: 0 8px; font: inherit; }
+.search-button svg { width: 15px; height: 15px; }
+.generic-app { display: grid; place-items: center; font-size: 11px; font-weight: 600; }
+.popover:has(#tray:not([hidden])) { animation-duration: .10s; }
+#tray-apps { min-height: 0; max-height: 76px; }
+#tray-status:empty { display: none; }
+#tray [data-action="native-tray"] { margin-top: 4px; }

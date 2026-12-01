@@ -75,7 +75,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, clockPanel: "bottom", spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -971,7 +971,7 @@ ipcMain.handle("settings:save", (_, v) => {
     ...config,
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
-    bottomPanel: !!v.bottomPanel, clockPanel: v.clockPanel === "top" ? "top" : "bottom", idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
+    bottomPanel: !!v.bottomPanel, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
     notifications: !!v.notifications, hideWindowsBanners: !!v.hideWindowsBanners, dnd: !!v.dnd, dndFrom: time(v.dndFrom), dndTo: time(v.dndTo),
@@ -999,7 +999,7 @@ let welcomePending = false, welcomeWin = null;
 function openWelcome() {
   if (welcomeWin && !welcomeWin.isDestroyed()) return welcomeWin.focus();
   welcomeWin = new BrowserWindow({
-    width: 560, height: 660, title: "BayhanWinUİ", icon: APP_ICON, backgroundColor: "#0b0b0c", autoHideMenuBar: true,
+    width: 560, height: 720, title: "BayhanWinUİ", icon: APP_ICON, backgroundColor: "#0b0b0c", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "..", "settings", "welcome-preload.js") },
   });
   const welcomePage = path.join(__dirname, "..", "settings", "welcome.html");
@@ -1007,6 +1007,7 @@ function openWelcome() {
   welcomeWin.loadFile(welcomePage);
 }
 ipcMain.handle("welcome:load", () => ({
+  showBattery: config.showBattery,
   agents: [".claude", ".codex"].some(d => fs.existsSync(path.join(os.homedir(), d))),
   node: spawnSync("where.exe", ["node"], { windowsHide: true }).status === 0,
 }));
@@ -1015,10 +1016,12 @@ ipcMain.handle("welcome:finish", (_, v) => {
   if (v.hooks) bridge.install(); // first: if it throws, nothing else has changed and the window says so
   setLogin(!!v.login);
   config.notifications = !!v.notifications;
+  config.showBattery = !!v.showBattery;
   config.hideWindowsBanners = false;
   saveConfig();
   finishWelcome(app.getPath("userData"));
   welcomePending = false;
+  sendTheme();
   applyBanners();
   buildMenu();
   welcomeWin?.close();
@@ -1038,7 +1041,7 @@ function sendTheme() {
   if (win && !win.isDestroyed()) win.webContents.setZoomFactor(scale());
   sendBottomAppearance(bottomPanel);
   sendBottomAppearance(bottomMenu);
-  send("theme", { clockPanel: config.clockPanel, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
+  send("theme", { clockPanel: config.clockPanel, showBattery: config.showBattery, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
 }
 // the name the pet and the dashboard greet you by: the one from settings, else the Windows account name
 function displayName() {
@@ -1303,6 +1306,7 @@ app.whenReady().then(() => {
   syncBottomPanel();
   startBridge();
   makeTray();
+  if (config.bottomPanel) setTimeout(refreshBackgroundApps, 900).unref();
   if (welcomePending) openWelcome();
 
   helpers.start();
@@ -1499,7 +1503,7 @@ function openBottomMenu(view, anchor, target = null) {
   const panel = bottomPanel.getBounds();
   const work = targetDisplay().workArea;
   const width = Math.min(view === "application" ? 248 : view === "context" ? 266 : 320, work.width);
-  const height = view === "application" ? 125 : view === "tray" ? 234 : view === "audio" ? 268 : 292;
+  const height = view === "application" ? 125 : view === "tray" ? 146 : view === "audio" ? 268 : 292;
   const cursor = screen.getCursorScreenPoint();
   const left = Number.isFinite(anchor) ? panel.x + Math.min(panel.width, Math.max(0, anchor)) - width / 2 : cursor.x - 20;
   const x = Math.round(Math.max(work.x, Math.min(left, work.x + work.width - width)));
@@ -1541,10 +1545,10 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
   }
   if (fromMenu && action === "background-list") {
     const popup = bottomMenu;
-    const rows = await runScript("background-apps.ps1", []);
-    if (popup !== bottomMenu || !Array.isArray(rows)) return [];
-    backgroundApps = new Map(rows.map(row => [row.id, row]));
-    return decorateWindows(rows);
+    const data = await refreshBackgroundApps();
+    if (popup !== bottomMenu) return [];
+    backgroundApps = new Map(data.rows.map(row => [row.id, row]));
+    return data.entries;
   }
   if (fromMenu && (action === "background-open" || action === "background-location")) {
     const entry = backgroundApps.get(id);
@@ -1562,6 +1566,12 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     const done = await runScript("bottom-panel.ps1", args);
     if (done && bottomMenu === popup) popup.close();
     return done === true;
+  }
+  if (fromMenu && action === "tray-size") {
+    if (!Number.isInteger(id) || id < 80 || id > 230) return false;
+    const bounds = bottomMenu.getBounds();
+    if (bounds.height !== id) bottomMenu.setBounds({ ...bounds, height: id, y: bounds.y + bounds.height - id });
+    return true;
   }
   if (fromMenu) bottomMenu.close();
   switch (action) {
@@ -1601,7 +1611,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     case "play":
       if (lastMedia?.active) media("toggle");
       return true;
-    case "tray": openBottomMenu("tray", id); return true;
+    case "tray": refreshBackgroundApps(); openBottomMenu("tray", id); return true;
     case "native-tray": return runScript("tray-overflow.ps1", []);
     case "activate":
       return Number.isInteger(id) && listedWindows.has(id)
@@ -1638,10 +1648,14 @@ let dockUpdate = 0;
 async function decorateWindows(list) {
   if (!Array.isArray(list)) return [];
   const icons = iconPromises;
+  const requests = list.filter(item => item.path && !icons.has(item.path) && /^\d+$/.test(item.handle)).slice(0, 32);
+  const windowIcons = requests.length ? runScript("window-icons.ps1", [requests.map(({ id, handle }) => `${id}:${handle}`).join(",")]) : null;
   for (const item of list) {
     if (!item.path || icons.has(item.path)) continue;
     if (icons.size >= 128) icons.delete(icons.keys().next().value);
-    icons.set(item.path, app.getFileIcon(item.path, { size: "normal" }).then(icon => icon.toDataURL()).catch(() => ""));
+    const promise = Promise.resolve(windowIcons).then(result => result?.[item.id] || iconsForExecutable(item.path));
+    icons.set(item.path, promise);
+    promise.then(icon => { if (!icon && icons.get(item.path) === promise) icons.delete(item.path); });
   }
   return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, icon: await icons.get(item.path) || "" })));
 }
@@ -1654,4 +1668,20 @@ async function updateDockWindows(line) {
   dockWindows = entries;
   listedWindows = new Set(dockWindows.map(item => item.id));
   if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", dockWindows);
+}
+
+const iconsForExecutable = file => icons.forExecutable(file).catch(() => null);
+let cachedBackgroundApps = null, backgroundCheckedAt = 0, backgroundRequest = null;
+function refreshBackgroundApps() {
+  if (cachedBackgroundApps && Date.now() - backgroundCheckedAt < 15000) return Promise.resolve(cachedBackgroundApps);
+  if (!backgroundRequest) {
+    backgroundRequest = runScript("background-apps.ps1", []).then(async rows => {
+      if (Array.isArray(rows)) {
+        cachedBackgroundApps = { rows, entries: await decorateWindows(rows) };
+        backgroundCheckedAt = Date.now();
+      }
+      return cachedBackgroundApps ?? { rows: [], entries: [] };
+    }).finally(() => { backgroundRequest = null; });
+  }
+  return backgroundRequest;
 }
