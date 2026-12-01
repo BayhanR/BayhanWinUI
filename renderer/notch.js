@@ -16,6 +16,7 @@ let likedAt = 0, doneAt = 0, plugAt = 0, openedAt = 0, dndOn = false;
 
 // ---- open / close; window is click-through except over the notch ----
 function setOpen(o) {
+  if (!o && theme.topAlwaysOpen) return;
   const was = notch.classList.contains("open");
   if (o && !was) { openedAt = Date.now(); prefetchQuick(); notch.classList.add("hopin"); setTimeout(() => notch.classList.remove("hopin"), 700); }
   if (!o && was) setTimeout(() => { if (pillClosed() && !notch.classList.contains("showtime")) petScene("jumpout"); }, 450); // once the pill has shrunk back
@@ -73,6 +74,7 @@ window.addEventListener("blur", () => {
   if (!perms.length) setOpen(false);
 });
 window.bridge.onToggle(() => {
+  if (theme.topAlwaysOpen) return;
   // hotkey cycles: pill -> open -> hidden -> pill
   if (notch.classList.contains("hidden")) { notch.classList.remove("hidden"); if (!toastBusy) nextToast(); } // pop-ups held back while hidden
   else if (notch.classList.contains("open")) { setOpen(false); window.BlackHole.cancel(notch); notch.classList.add("hidden"); }
@@ -1334,7 +1336,10 @@ window.bridge.onScreenshot(d => toast({ id: d.id, app: "Ekran görüntüsü", sv
 
 // ---- look ----
 window.bridge.onTheme(t => {
+  const wasPinnedOpen = theme.topAlwaysOpen;
   theme = t;
+  if (theme.topAlwaysOpen) { notch.classList.remove("hidden"); setOpen(true); }
+  else if (wasPinnedOpen && !hovering) setOpen(false);
   notch.dataset.clock = t.clockPanel;
   updateBattery();
   // Theme Studio (#222): colour tokens, shape and motion

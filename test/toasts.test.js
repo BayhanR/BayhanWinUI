@@ -26,7 +26,7 @@ function setup() {
     document: { createElement: () => ({}) },
     window: { bridge: { onToggle: fn => { toggle = fn; } }, BlackHole: { cancel() {} } },
     setOpen: o => { if (o) classes.add("open"); else classes.delete("open"); },
-    hovering: false,
+    hovering: false, theme: {},
     setTimeout: (fn) => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: id => timers.delete(id),
   };

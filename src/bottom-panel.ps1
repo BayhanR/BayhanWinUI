@@ -28,25 +28,38 @@ switch ($Action) {
         (New-Object -ComObject WScript.Shell).SendKeys('^{ESC}')
         'true'
     }
-    'close' {
+    { $_ -in 'close','activate' -and $ExpectedHandle -ne 0 } {
         if ($ExpectedHandle -eq 0 -or $WindowProcessId -le 0) { 'false'; return }
         Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public static class BayhanWindowClose {
+public static class BayhanWindowAction {
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
-    public static bool Request(long handle, uint processId) {
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr handle);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr handle, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr handle);
+    public static bool Request(long handle, uint processId, bool close) {
         var window = new IntPtr(handle);
         uint owner;
-        return GetWindowThreadProcessId(window, out owner) != 0 && owner == processId
-            && PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+        if (GetWindowThreadProcessId(window, out owner) == 0 || owner != processId) return false;
+        if (close) return PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+        ShowWindowAsync(window, IsIconic(window) ? 9 : 5);
+        return SetForegroundWindow(window);
     }
 }
 "@
-        ConvertTo-Json -InputObject ([BayhanWindowClose]::Request($ExpectedHandle, [uint32]$WindowProcessId)) -Compress
+        $done = [BayhanWindowAction]::Request($ExpectedHandle, [uint32]$WindowProcessId, ($Action -eq 'close'))
+        if (!$done -and $Action -eq 'activate') {
+            $process = Get-Process -Id $WindowProcessId -ErrorAction SilentlyContinue
+            if ($process -and $process.MainWindowHandle.ToInt64() -eq $ExpectedHandle) {
+                $done = (New-Object -ComObject WScript.Shell).AppActivate($WindowProcessId)
+            }
+        }
+        ConvertTo-Json -InputObject $done -Compress
+        return
     }
     'activate' {
         $window = Get-Process -Id $WindowProcessId -ErrorAction SilentlyContinue

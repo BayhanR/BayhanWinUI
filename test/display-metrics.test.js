@@ -11,10 +11,10 @@ const between = (a, b) => { const s = source.indexOf(a); return source.slice(s, 
 function setup(displays, primary, size = "normal") {
   const handlers = {}, bounds = [], zoom = [], panelBounds = [];
   const context = {
-    BASE_W: 672, BASE_H: 190, dockWidth: 340,
+    BASE_W: 672, BASE_H: 190, dockWidth: 340, bottomExpanded: false,
     scale: () => ({ compact: 0.85, normal: 1, large: 1.2 })[size],
     config: { displayId: 2 },
-    buildMenu() {}, applyShape() {},
+    buildMenu() {}, applyShape() {}, sendBottomAppearance() {},
     bottomPanel: { isDestroyed: () => false, setBounds: b => panelBounds.push(b) },
     screen: { getAllDisplays: () => displays(), getPrimaryDisplay: () => primary(), on: (ev, fn) => { handlers[ev] = fn; } },
     win: { setBounds: b => bounds.push(b), webContents: { setZoomFactor: z => zoom.push(z) } },

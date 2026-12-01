@@ -54,7 +54,7 @@ let listedAudioDevices = new Set();
 let backgroundApps = new Map();
 let windowMenuTarget = null;
 let bottomReady = false;
-let listedWindows = new Set();
+let bottomExpanded = false;
 let dockWindows = null;
 let iconPromises = new Map();
 let dockWidth = 262;
@@ -75,7 +75,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, topAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -971,7 +971,7 @@ ipcMain.handle("settings:save", (_, v) => {
     ...config,
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
-    bottomPanel: !!v.bottomPanel, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
+    bottomPanel: !!v.bottomPanel, topAlwaysOpen: !!v.topAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
     notifications: !!v.notifications, hideWindowsBanners: !!v.hideWindowsBanners, dnd: !!v.dnd, dndFrom: time(v.dndFrom), dndTo: time(v.dndTo),
@@ -985,6 +985,8 @@ ipcMain.handle("settings:save", (_, v) => {
   config = next;
   updateLyrics();
   syncBottomPanel();
+  placeBottomPanel();
+  sendTheme();
   saveConfig(); // the settings-file watcher applies the rest
   applyServices();
   if (!!v.login !== login()) setLogin(!!v.login);
@@ -1041,7 +1043,7 @@ function sendTheme() {
   if (win && !win.isDestroyed()) win.webContents.setZoomFactor(scale());
   sendBottomAppearance(bottomPanel);
   sendBottomAppearance(bottomMenu);
-  send("theme", { clockPanel: config.clockPanel, showBattery: config.showBattery, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
+  send("theme", { topAlwaysOpen: config.topAlwaysOpen, clockPanel: config.clockPanel, showBattery: config.showBattery, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
 }
 // the name the pet and the dashboard greet you by: the one from settings, else the Windows account name
 function displayName() {
@@ -1469,6 +1471,9 @@ function placeBottomPanel() {
     x: Math.round(x + (width - panelWidth) / 2), y: y + height - panelHeight,
     width: panelWidth, height: panelHeight,
   });
+  const collapsed = config.bottomAutoHide && !bottomExpanded;
+  bottomPanel.setShape?.(collapsed ? [{ x: 0, y: panelHeight - 7, width: panelWidth, height: 7 }] : []);
+  sendBottomAppearance(bottomPanel);
 }
 function syncBottomPanel() {
   if (!config.bottomPanel || (fullscreen && config.hideInFullscreen)) {
@@ -1523,7 +1528,17 @@ function openBottomMenu(view, anchor, target = null) {
   popup.webContents.on("did-finish-load", () => sendBottomAppearance(popup));
   popup.once("ready-to-show", () => popup.show());
   popup.on("blur", () => popup.close());
-  popup.on("closed", () => { if (bottomMenu === popup) bottomMenu = null; });
+  popup.on("closed", () => {
+    if (bottomMenu !== popup) return;
+    bottomMenu = null;
+    if (!config.bottomAutoHide || !bottomPanel || bottomPanel.isDestroyed()) return;
+    const bounds = bottomPanel.getBounds();
+    const { x, y } = screen.getCursorScreenPoint();
+    if (x < bounds.x || x >= bounds.x + bounds.width || y < bounds.y || y >= bounds.y + bounds.height) {
+      bottomExpanded = false;
+      placeBottomPanel();
+    }
+  });
   popup.loadFile(page, { query: { view, ...(target && { title: target.title.slice(0, 150) }) } });
 }
 
@@ -1562,7 +1577,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     const popup = bottomMenu;
     const target = windowMenuTarget;
     if (!target) return false;
-    const args = action === "window-close" ? ["close", String(target.id), target.handle] : ["activate", String(target.id)];
+    const args = [action === "window-close" ? "close" : "activate", String(target.id), target.handle];
     const done = await runScript("bottom-panel.ps1", args);
     if (done && bottomMenu === popup) popup.close();
     return done === true;
@@ -1613,9 +1628,14 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       return true;
     case "tray": refreshBackgroundApps(); openBottomMenu("tray", id); return true;
     case "native-tray": return runScript("tray-overflow.ps1", []);
-    case "activate":
-      return Number.isInteger(id) && listedWindows.has(id)
-        ? runScript("bottom-panel.ps1", ["activate", String(id)]) : false;
+    case "activate": {
+      const target = dockWindows?.find(item => item.id === id && /^\d+$/.test(item.handle));
+      return target ? runScript("bottom-panel.ps1", ["activate", String(target.id), target.handle]) : false;
+    }
+    case "dock-hover":
+      if (!config.bottomAutoHide || typeof id !== "boolean" || (!id && bottomMenu)) return false;
+      if (bottomExpanded !== id) { bottomExpanded = id; placeBottomPanel(); }
+      return true;
     case "start":
     case "taskview":
     case "desktop":
@@ -1636,7 +1656,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
 
 function sendBottomAppearance(target) {
   if (target && !target.isDestroyed()) {
-    target.webContents.send("bottom-appearance", { theme: config.themeBase, motion: config.motion, clockPanel: config.clockPanel });
+    target.webContents.send("bottom-appearance", { theme: config.themeBase, motion: config.motion, clockPanel: config.clockPanel, collapsed: target === bottomPanel && config.bottomAutoHide && !bottomExpanded });
   }
 }
 function sendBottomMedia() {
@@ -1668,7 +1688,6 @@ async function updateDockWindows(line) {
   const entries = await decorateWindows(list);
   if (seq !== dockUpdate) return;
   dockWindows = entries;
-  listedWindows = new Set(dockWindows.map(item => item.id));
   if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", dockWindows);
 }
 

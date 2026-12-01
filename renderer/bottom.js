@@ -67,6 +67,15 @@ appList.addEventListener("wheel", event => {
   event.preventDefault();
   appList.scrollLeft += event.deltaY;
 }, { passive: false });
+let hideDock;
+bar.addEventListener("pointerenter", () => {
+  clearTimeout(hideDock);
+  api.action("dock-hover", true);
+});
+bar.addEventListener("pointerleave", () => {
+  clearTimeout(hideDock);
+  hideDock = setTimeout(() => api.action("dock-hover", false), 300);
+});
 bar.addEventListener("contextmenu", event => {
   event.preventDefault();
   api.action("context-menu");
@@ -90,9 +99,10 @@ for (const button of bar.querySelectorAll("[data-action]")) {
     };
   } else button.onclick = invoke;
 }
-api.onAppearance(({theme, motion, clockPanel}) => {
+api.onAppearance(({theme, motion, clockPanel, collapsed}) => {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.motion = motion;
+  document.documentElement.dataset.collapsed = String(!!collapsed);
   clock.closest("button").hidden = clockPanel === "top";
   measure();
 });

@@ -122,3 +122,9 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 #tray-apps { min-height: 0; max-height: 76px; }
 #tray-status:empty { display: none; }
 #tray [data-action="native-tray"] { margin-top: 4px; }
+
+/* The auto-hidden dock leaves a thin trigger on the screen edge. */
+:root[data-collapsed="true"] .bar {
+  margin-top: 41px; height: 7px; padding-block: 0; border-radius: 7px 7px 0 0; animation: none;
+}
+:root[data-collapsed="true"] .bar > * { visibility: hidden; }
