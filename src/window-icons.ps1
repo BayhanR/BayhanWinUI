@@ -9,14 +9,20 @@ public static class BayhanWindowIcons {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr kind, IntPtr extra, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] static extern IntPtr GetClassLongPtr(IntPtr window, int index);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+    static IntPtr Ask(IntPtr window, int kind, uint dpi) {
+        IntPtr icon;
+        return SendMessageTimeout(window, 0x007f, new IntPtr(kind), new IntPtr(dpi), 2, 40, out icon) != IntPtr.Zero ? icon : IntPtr.Zero;
+    }
     public static IntPtr Find(long handle, uint process) {
         IntPtr window = new IntPtr(handle);
         uint owner;
         if (GetWindowThreadProcessId(window, out owner) == 0 || owner != process) return IntPtr.Zero;
-        IntPtr icon;
-        if (SendMessageTimeout(window, 0x007f, new IntPtr(2), IntPtr.Zero, 2, 40, out icon) != IntPtr.Zero && icon != IntPtr.Zero) return icon;
-        icon = GetClassLongPtr(window, -34);
-        return icon != IntPtr.Zero ? icon : GetClassLongPtr(window, -14);
+        uint dpi = GetDpiForWindow(window);
+        IntPtr icon = Ask(window, 1, dpi);
+        if (icon == IntPtr.Zero) icon = GetClassLongPtr(window, -14);
+        if (icon == IntPtr.Zero) icon = Ask(window, 2, dpi);
+        return icon != IntPtr.Zero ? icon : GetClassLongPtr(window, -34);
     }
 }
 "@

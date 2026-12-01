@@ -123,3 +123,37 @@ api.onMedia(({active, playing}) => {
 api.onWindows(drawWindows);
 api.action("list").then(drawWindows);
 requestAnimationFrame(measure);
+
+const grip = document.getElementById("dock-resize");
+let resizeDrag = null, resizeFrame = 0;
+function dragWidth(event) {
+  return resizeDrag.width + 2 * (event.screenX - resizeDrag.x);
+}
+grip.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  resizeDrag = { x: event.screenX, width: innerWidth };
+  grip.setPointerCapture(event.pointerId);
+});
+grip.addEventListener("pointermove", event => {
+  if (!resizeDrag) return;
+  const width = dragWidth(event);
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => api.action("dock-width", { mode: "preview", width }));
+});
+function endResize(event, cancelled) {
+  if (!resizeDrag) return;
+  cancelAnimationFrame(resizeFrame);
+  const width = cancelled ? resizeDrag.width : dragWidth(event);
+  const moved = Math.abs(width - resizeDrag.width) > 4;
+  resizeDrag = null;
+  api.action("dock-width", { mode: !cancelled && moved ? "save" : "cancel", width });
+}
+grip.addEventListener("pointerup", event => endResize(event, false));
+grip.addEventListener("pointercancel", event => endResize(event, true));
+grip.addEventListener("dblclick", () => api.action("dock-width", { mode: "reset" }));
+grip.addEventListener("keydown", event => {
+  if (!["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === "Home") api.action("dock-width", { mode: "reset" });
+  else api.action("dock-width", { mode: "save", width: innerWidth + (event.key === "ArrowRight" ? 30 : -30) });
+});

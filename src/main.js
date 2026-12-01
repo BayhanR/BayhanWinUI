@@ -57,7 +57,7 @@ let bottomReady = false;
 let bottomExpanded = false;
 let dockWindows = null;
 let iconPromises = new Map();
-let dockWidth = 262;
+let dockWidth = 262, dockPreviewWidth = null;
 app.setName('BayhanWinUİ');
 app.setAppUserModelId('com.bayhan.winui');
 
@@ -75,7 +75,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, topAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, dockMinWidth: 0, topAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -1482,8 +1482,8 @@ app.whenReady().then(() => {
 function placeBottomPanel() {
   if (!bottomPanel || bottomPanel.isDestroyed()) return;
   const { x, y, width, height } = targetDisplay().bounds;
-  const panelWidth = Math.min(dockWidth, width - 12);
-  const panelHeight = 48;
+  const panelWidth = Math.min(Math.max(dockWidth, dockPreviewWidth ?? config.dockMinWidth), width - 12);
+  const panelHeight = 54;
   bottomPanel.setBounds({
     x: Math.round(x + (width - panelWidth) / 2), y: y + height - panelHeight,
     width: panelWidth, height: panelHeight,
@@ -1649,6 +1649,27 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       const target = dockWindows?.find(item => item.id === id && /^\d+$/.test(item.handle));
       return target ? runScript("bottom-panel.ps1", ["activate", String(target.id), target.handle]) : false;
     }
+    case "dock-width": {
+      if (fromMenu || !["preview", "save", "reset", "cancel"].includes(id?.mode)) return false;
+      if (id.mode === "cancel") {
+        dockPreviewWidth = null;
+      } else if (id.mode === "reset") {
+        dockPreviewWidth = null;
+        config.dockMinWidth = 0;
+        saveConfig();
+      } else {
+        if (!Number.isFinite(id.width)) return false;
+        const width = Math.max(0, Math.min(Math.round(id.width), targetDisplay().bounds.width - 12));
+        dockPreviewWidth = width;
+        if (id.mode === "save") {
+          config.dockMinWidth = width;
+          dockPreviewWidth = null;
+          saveConfig();
+        }
+      }
+      placeBottomPanel();
+      return true;
+    }
     case "dock-hover":
       if (!config.bottomAutoHide || typeof id !== "boolean" || (!id && bottomMenu)) return false;
       if (bottomExpanded !== id) { bottomExpanded = id; placeBottomPanel(); }
@@ -1692,7 +1713,7 @@ async function decorateWindows(list) {
     const key = keyFor(item);
     if (icons.has(key)) continue;
     if (icons.size >= 128) icons.delete(icons.keys().next().value);
-    const promise = Promise.resolve(windowIcons).then(result => result?.[item.id] || (item.path ? iconsForExecutable(item.path) : null));
+    const promise = Promise.resolve(windowIcons).then(result => bestDockIcon(result?.[item.id], item.path));
     icons.set(key, promise);
     promise.then(icon => { if (!icon && icons.get(key) === promise) icons.delete(key); });
   }
@@ -1708,7 +1729,16 @@ async function updateDockWindows(line) {
   if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", dockWindows);
 }
 
-const iconsForExecutable = file => icons.forExecutable(file).catch(() => null);
+async function bestDockIcon(windowIcon, file) {
+  const size = data => {
+    if (!data) return 0;
+    const { width, height } = nativeImage.createFromDataURL(data).getSize();
+    return Math.min(width, height);
+  };
+  if (!file || size(windowIcon) >= 48) return windowIcon;
+  const fileIcon = await icons.forExecutable(file).catch(() => null);
+  return size(fileIcon) > size(windowIcon) ? fileIcon : windowIcon;
+}
 let cachedBackgroundApps = null, backgroundCheckedAt = 0, backgroundRequest = null;
 function refreshBackgroundApps() {
   if (cachedBackgroundApps && Date.now() - backgroundCheckedAt < 15000) return Promise.resolve(cachedBackgroundApps);

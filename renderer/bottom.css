@@ -128,3 +128,14 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
   margin-top: 41px; height: 7px; padding-block: 0; border-radius: 7px 7px 0 0; animation: none;
 }
 :root[data-collapsed="true"] .bar > * { visibility: hidden; }
+
+.bar button { height: 43px; }
+.window img { width: 29px; height: 29px; }
+#tray-apps button img { width: 26px; height: 26px; }
+.bar .clock { min-width: 85px; font-size: 16px; }
+.clock #date { font-size: 11px; }
+.bar .divider { margin-left: auto; }
+.bar #dock-resize { width: 15px; min-width: 15px; padding: 0; cursor: ew-resize; touch-action: none; color: var(--soft); }
+#dock-resize svg { width: 13px; height: 16px; stroke-width: 2.4; }
+#dock-resize:hover, #dock-resize:active { transform: none; }
+:root[data-collapsed="true"] .bar { margin-top: 47px; }

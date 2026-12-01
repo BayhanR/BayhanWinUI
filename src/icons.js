@@ -113,7 +113,12 @@ function forSpotify() {
 
 async function forExecutable(file) {
   const packaged = file.match(/^(.+\\WindowsApps\\[^\\]+)\\/i);
-  return (packaged && packageLogo(packaged[1])) || fromShell(file);
+  const logo = packaged && packageLogo(packaged[1]);
+  if (logo) return logo;
+  try {
+    const image = await app.getFileIcon(file, { size: "large" });
+    return image.isEmpty() ? null : image.toDataURL();
+  } catch { return null; }
 }
 
 module.exports = { forNotification, forSpotify, forExecutable };

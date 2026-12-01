@@ -11,9 +11,9 @@ const between = (a, b) => { const s = source.indexOf(a); return source.slice(s, 
 function setup(displays, primary, size = "normal") {
   const handlers = {}, bounds = [], zoom = [], panelBounds = [];
   const context = {
-    BASE_W: 672, BASE_H: 190, dockWidth: 340, bottomExpanded: false, notificationDrawer: null,
+    BASE_W: 672, BASE_H: 190, dockWidth: 340, dockPreviewWidth: null, bottomExpanded: false, notificationDrawer: null,
     scale: () => ({ compact: 0.85, normal: 1, large: 1.2 })[size],
-    config: { displayId: 2 },
+    config: { displayId: 2, dockMinWidth: 0 },
     buildMenu() {}, applyShape() {}, sendBottomAppearance() {},
     bottomPanel: { isDestroyed: () => false, setBounds: b => panelBounds.push(b) },
     screen: { getAllDisplays: () => displays(), getPrimaryDisplay: () => primary(), on: (ev, fn) => { handlers[ev] = fn; } },
@@ -32,7 +32,7 @@ test("a new resolution centres the notch again", () => {
   t.fire();
   assert.strictEqual(t.last().x, (2560 - 672) / 2);
   assert.strictEqual(t.panel().x, (2560 - 340) / 2);
-  assert.strictEqual(t.panel().y, 1080 - 48);
+  assert.strictEqual(t.panel().y, 1080 - 54);
 });
 
 test("a scale change keeps the configured size and zoom", () => {
