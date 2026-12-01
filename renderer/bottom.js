@@ -72,10 +72,23 @@ bar.addEventListener("contextmenu", event => {
   api.action("context-menu");
 });
 for (const button of bar.querySelectorAll("[data-action]")) {
-  button.onclick = async () => {
+  const name = button.dataset.action;
+  const invoke = () => {
     const rect = button.getBoundingClientRect();
-    await api.action(button.dataset.action, rect.x + rect.width / 2);
+    return api.action(name, rect.x + rect.width / 2);
   };
+  if (name === "tray") {
+    let singleClick;
+    button.onclick = event => {
+      clearTimeout(singleClick);
+      if (event.detail === 0) invoke();
+      else if (event.detail === 1) singleClick = setTimeout(invoke, 500);
+    };
+    button.ondblclick = () => {
+      clearTimeout(singleClick);
+      api.action("native-tray");
+    };
+  } else button.onclick = invoke;
 }
 api.onAppearance(({theme, motion, clockPanel}) => {
   document.documentElement.dataset.theme = theme;
