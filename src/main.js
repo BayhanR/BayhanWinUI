@@ -52,6 +52,7 @@ const MEDIA = [...PS, path.join(__dirname, "media.ps1")];
 let win, tray, bottomPanel, bottomMenu;
 let listedAudioDevices = new Set();
 let backgroundApps = new Map();
+let windowMenuTarget = null;
 let bottomReady = false;
 let listedWindows = new Set();
 let dockWindows = null;
@@ -1493,12 +1494,12 @@ function syncBottomPanel() {
   bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); });
   bottomPanel.loadFile(page);
 }
-function openBottomMenu(view, anchor) {
+function openBottomMenu(view, anchor, target = null) {
   bottomMenu?.close();
   const panel = bottomPanel.getBounds();
   const work = targetDisplay().workArea;
-  const width = Math.min(view === "context" ? 266 : 320, work.width);
-  const height = view === "tray" ? 234 : view === "audio" ? 268 : 292;
+  const width = Math.min(view === "application" ? 248 : view === "context" ? 266 : 320, work.width);
+  const height = view === "application" ? 125 : view === "tray" ? 234 : view === "audio" ? 268 : 292;
   const cursor = screen.getCursorScreenPoint();
   const left = Number.isFinite(anchor) ? panel.x + Math.min(panel.width, Math.max(0, anchor)) - width / 2 : cursor.x - 20;
   const x = Math.round(Math.max(work.x, Math.min(left, work.x + work.width - width)));
@@ -1509,6 +1510,7 @@ function openBottomMenu(view, anchor) {
     webPreferences: { preload: path.join(__dirname, "bottom-preload.js"), sandbox: true },
   });
   bottomMenu = popup;
+  windowMenuTarget = target;
   listedAudioDevices = new Set();
   backgroundApps = new Map();
   const page = path.join(__dirname, "..", "renderer", "bottom-menu.html");
@@ -1518,7 +1520,7 @@ function openBottomMenu(view, anchor) {
   popup.once("ready-to-show", () => popup.show());
   popup.on("blur", () => popup.close());
   popup.on("closed", () => { if (bottomMenu === popup) bottomMenu = null; });
-  popup.loadFile(page, { query: { view } });
+  popup.loadFile(page, { query: { view, ...(target && { title: target.title.slice(0, 150) }) } });
 }
 
 ipcMain.handle("bottom-panel", async (event, action, id) => {
@@ -1552,10 +1554,25 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     if (await runScript("bottom-panel.ps1", ["activate", String(entry.id)])) return true;
     return (await shell.openPath(entry.path)) === "";
   }
+  if (fromMenu && (action === "window-close" || action === "window-focus")) {
+    const popup = bottomMenu;
+    const target = windowMenuTarget;
+    if (!target) return false;
+    const args = action === "window-close" ? ["close", String(target.id), target.handle] : ["activate", String(target.id)];
+    const done = await runScript("bottom-panel.ps1", args);
+    if (done && bottomMenu === popup) popup.close();
+    return done === true;
+  }
   if (fromMenu) bottomMenu.close();
   switch (action) {
     case "audio": openBottomMenu("audio", id); return true;
     case "context-menu": openBottomMenu("context"); return true;
+    case "window-menu": {
+      const target = dockWindows?.find(item => item.id === id?.id && /^\d+$/.test(item.handle));
+      if (!target || fromMenu) return false;
+      openBottomMenu("application", id.anchor, target);
+      return true;
+    }
     case "close-menu": return true;
     case "sound-settings": return shell.openExternal("ms-settings:sound");
     case "windows-taskbar": return shell.openExternal("ms-settings:taskbar");
@@ -1626,7 +1643,7 @@ async function decorateWindows(list) {
     if (icons.size >= 128) icons.delete(icons.keys().next().value);
     icons.set(item.path, app.getFileIcon(item.path, { size: "normal" }).then(icon => icon.toDataURL()).catch(() => ""));
   }
-  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, icon: await icons.get(item.path) || "" })));
+  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, icon: await icons.get(item.path) || "" })));
 }
 async function updateDockWindows(line) {
   const seq = ++dockUpdate;

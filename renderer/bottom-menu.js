@@ -3,13 +3,16 @@ const view = new URLSearchParams(location.search).get("view");
 const audio = view === "audio";
 const status = document.querySelector("#audio-status");
 const selects = [document.querySelector("#outputs"), document.querySelector("#inputs")];
-const activePanel = document.querySelector(view === "tray" ? "#tray" : audio ? "#audio" : "#context");
+const activePanel = document.querySelector(view === "application" ? "#application" : view === "tray" ? "#tray" : audio ? "#audio" : "#context");
 activePanel.hidden = false;
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !event.defaultPrevented) bar.action("close-menu");
 });
 for (const button of activePanel.querySelectorAll("[data-action]")) {
-  button.onclick = () => bar.action(button.dataset.action);
+  button.onclick = async () => {
+    const done = await bar.action(button.dataset.action);
+    if (view === "application" && !done) document.querySelector("#application-status").textContent = "Pencere artık açık değil veya işlem tamamlanamadı.";
+  };
 }
 if (audio) {
   async function refresh(action, id) {
@@ -31,8 +34,12 @@ if (audio) {
   }
   for (const select of selects) select.onchange = () => refresh("audio-select", select.value);
   refresh("audio-list");
-} else if (view === "context") {
-  bar.action("capabilities").then(capabilities => { document.querySelector("#windows-widgets").hidden = !capabilities?.widgets; });
+} else if (view === "context" || view === "application") {
+  if (view === "context") {
+    bar.action("capabilities").then(capabilities => { document.querySelector("#windows-widgets").hidden = !capabilities?.widgets; });
+  } else {
+    document.querySelector("#application-title").textContent = new URLSearchParams(location.search).get("title");
+  }
   activePanel.querySelector("button").focus({ preventScroll: true });
   activePanel.addEventListener("keydown", event => {
     if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;

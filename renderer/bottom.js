@@ -46,6 +46,16 @@ function drawWindows(list) {
       button.append(symbol);
     }
     button.onclick = () => api.action("activate", item.id);
+    function openWindowMenu(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = button.getBoundingClientRect();
+      api.action("window-menu", { id: item.id, anchor: rect.x + rect.width / 2 });
+    }
+    button.oncontextmenu = openWindowMenu;
+    button.onkeydown = event => {
+      if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openWindowMenu(event);
+    };
     return button;
   }));
   appList.hidden = list.length === 0;

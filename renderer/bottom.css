@@ -110,3 +110,7 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 #tray-actions { display: flex; gap: 4px; border-block: 1px solid var(--stroke); margin-top: 5px; padding: 3px 0; }
 #tray-actions button { flex: 0 1 auto; width: auto; }
 #tray-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#application-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#application button[data-action="window-close"] { color: #ff7779; }
+:root[data-theme="white"] #application button[data-action="window-close"] { color: #9c2028; }

@@ -1,4 +1,4 @@
-﻿param([ValidateSet('list','activate','start','taskview','widgets','notifications','quick','desktop')][string]$Action, [int]$WindowProcessId = 0)
+﻿param([ValidateSet('list','activate','close','start','taskview','widgets','notifications','quick','desktop')][string]$Action, [int]$WindowProcessId = 0, [long]$ExpectedHandle = 0)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $windowsKey = @{ taskview = 0x09; widgets = 0x57; notifications = 0x4E; quick = 0x41; desktop = 0x44 }
@@ -27,6 +27,26 @@ switch ($Action) {
     'start' {
         (New-Object -ComObject WScript.Shell).SendKeys('^{ESC}')
         'true'
+    }
+    'close' {
+        if ($ExpectedHandle -eq 0 -or $WindowProcessId -le 0) { 'false'; return }
+        Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class BayhanWindowClose {
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
+    public static bool Request(long handle, uint processId) {
+        var window = new IntPtr(handle);
+        uint owner;
+        return GetWindowThreadProcessId(window, out owner) != 0 && owner == processId
+            && PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+    }
+}
+"@
+        ConvertTo-Json -InputObject ([BayhanWindowClose]::Request($ExpectedHandle, [uint32]$WindowProcessId)) -Compress
     }
     'activate' {
         $window = Get-Process -Id $WindowProcessId -ErrorAction SilentlyContinue
