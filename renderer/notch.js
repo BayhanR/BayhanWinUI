@@ -21,6 +21,7 @@ function setOpen(o) {
   if (o && !was) { openedAt = Date.now(); prefetchQuick(); notch.classList.add("hopin"); setTimeout(() => notch.classList.remove("hopin"), 700); }
   if (!o && was) setTimeout(() => { if (pillClosed() && !notch.classList.contains("showtime")) petScene("jumpout"); }, 450); // once the pill has shrunk back
   notch.classList.toggle("open", o); notch.setAttribute("aria-expanded", o);
+  if (was !== o) window.bridge.drawerVisible(o && hovering);
 }
 // Home's tiles and sliders come from PowerShell (~0.7 s): start reading as the notch opens, so the
 // values are there by the time Home shows, and wake the mixer's helper so "Uygulamalar" opens at once
@@ -58,11 +59,13 @@ notch.addEventListener("mouseenter", () => {
   clearTimeout(hoverTimer);
   // over a pop-up: keep it readable and clickable instead of expanding
   if (notch.classList.contains("toast")) return;
+  if (notch.classList.contains("open")) window.bridge.drawerVisible(true);
   hoverTimer = setTimeout(() => { if (!notch.classList.contains("toast")) setOpen(true); }, 120);
 });
 notch.addEventListener("mouseleave", () => {
   hovering = false;
   window.bridge.hover(false);
+  window.bridge.drawerVisible(false);
   clearTimeout(hoverTimer);
   // an open permission card keeps the notch open
   hoverTimer = setTimeout(() => { if (!perms.length) setOpen(false); }, 400);
@@ -1082,6 +1085,25 @@ function drawHello() {
 }
 
 // ---- tools: one panel at a time, in the tall view with the dock under it ----
+let lastWheelChange = -Infinity;
+notch.addEventListener("wheel", event => {
+  if (!notch.classList.contains("open") || !event.deltaY || event.ctrlKey || event.altKey) return;
+  if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+  for (let node = event.target; node && node !== notch; node = node.parentElement) {
+    if (node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY)) {
+      event.stopPropagation();
+      return;
+    }
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const now = performance.now();
+  if (now - lastWheelChange < 260) return;
+  lastWheelChange = now;
+  const tools = [null, ...[...$("dock").querySelectorAll("[data-panel]")].map(button => button.dataset.panel)];
+  const next = (Math.max(0, tools.indexOf(openPanel)) + Math.sign(event.deltaY) + tools.length) % tools.length;
+  showPanel(tools[next], false);
+}, { capture: true, passive: false });
 const PANELS = [...document.querySelectorAll(".panel")].map(p => p.id);
 const OPENED = { dashPanel: () => { prefetchQuick(); drawHello(); closeMixer(); }, phonePanel: startPhone, linksPanel: loadLinks, clockPanel: drawClocks, timerPanel: () => { drawTimer(); drawFocusStats(); }, remindPanel: () => window.bridge.reminders().then(drawReminders), colorPanel: drawColors, sysPanel: drawSys, aiPanel: () => { drawAi(); drawLimits(true); }, devPanel: drawDev };
 let openPanel = null;

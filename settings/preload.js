@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("settings", {
+  quit: () => ipcRenderer.send("settings:quit"),
   load: () => ipcRenderer.invoke("settings:load"),
   save: values => ipcRenderer.invoke("settings:save", values),
   pickPet: () => ipcRenderer.invoke("settings:pickPet"),

@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("bridge", {
   quickSet: (kind, value) => ipcRenderer.invoke("quickSet", kind, value),
   onSpotifyExtras: on("spotifyExtras"),
   onNotification: on("notification"),
+  drawerVisible: active => ipcRenderer.send("notch-drawer-visible", active),
   onCalendar: on("calendar"),
   onTimer: on("timer"),
   onTimerLabel: on("timerLabel"),

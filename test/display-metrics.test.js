@@ -11,7 +11,7 @@ const between = (a, b) => { const s = source.indexOf(a); return source.slice(s, 
 function setup(displays, primary, size = "normal") {
   const handlers = {}, bounds = [], zoom = [], panelBounds = [];
   const context = {
-    BASE_W: 672, BASE_H: 190, dockWidth: 340, bottomExpanded: false,
+    BASE_W: 672, BASE_H: 190, dockWidth: 340, bottomExpanded: false, notificationDrawer: null,
     scale: () => ({ compact: 0.85, normal: 1, large: 1.2 })[size],
     config: { displayId: 2 },
     buildMenu() {}, applyShape() {}, sendBottomAppearance() {},

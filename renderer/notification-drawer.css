@@ -1,0 +1,14 @@
+:root { --ink:#171717; --card:#242424; --border:#414141; --text:#f4f4f4; --muted:#aaa; color-scheme:light dark; }
+* { box-sizing:border-box; }
+body { margin:0; height:100vh; overflow:hidden; font:13px/1.4 "Segoe UI",sans-serif; color:var(--text); }
+main { height:100%; padding:13px; background:var(--ink); border:1px solid var(--border); border-radius:16px; display:flex; flex-direction:column; gap:9px; overflow:hidden; }
+h1, p { margin:0; }
+h1 { font-size:14px; }
+#empty { color:var(--muted); }
+ul { padding:0; margin:0; list-style:none; display:grid; gap:6px; overflow:auto; scrollbar-width:thin; }
+button { width:100%; display:flex; align-items:flex-start; gap:8px; text-align:left; color:inherit; background:var(--card); border:1px solid transparent; padding:8px; border-radius:9px; cursor:pointer; font:inherit; overflow-wrap:anywhere; }
+button:hover, button:focus-visible { border-color:var(--muted); }
+img { height:23px; width:23px; object-fit:contain; flex:none; }
+small, strong, .body { display:block; }
+small, .body { color:var(--muted); }
+.body { white-space:pre-wrap; }

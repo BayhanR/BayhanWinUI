@@ -46,7 +46,13 @@ function drawWindows(list) {
       symbol.setAttribute("aria-hidden", "true");
       button.append(symbol);
     }
-    button.onclick = () => api.action("activate", item.id);
+    button.onclick = () => {
+      button.getAnimations().forEach(animation => animation.cancel());
+      if (document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        button.animate([{ transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], {duration: 230, easing: "ease-out"});
+      }
+      api.action("activate", item.id);
+    };
     function openWindowMenu(event) {
       event.preventDefault();
       event.stopPropagation();

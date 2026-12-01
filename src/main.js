@@ -118,6 +118,7 @@ function placeWindow() {
   win.setBounds({ x: Math.round(bounds.x + (bounds.width - W) / 2), y: bounds.y, width: W, height: H });
   win.webContents.setZoomFactor(scale());
   placeBottomPanel();
+  if (notificationDrawer?.isVisible()) placeNotificationDrawer();
   appliedShape = null; applyShape(); // a new size or zoom moves the notch's pixels
 }
 function createWindow() {
@@ -265,7 +266,12 @@ const helpers = helperLifecycle(startHelpers);
 function applyVisibility() {
   if (!win || win.isDestroyed()) return;
   const hide = fullscreen && config.hideInFullscreen;
-  if (hide && win.isVisible()) win.hide();
+  if (hide && win.isVisible()) {
+    win.hide();
+    drawerHovered = false;
+    syncNotificationDrawer(false);
+    notificationDrawer?.hide();
+  }
   else if (!hide && !win.isVisible()) win.showInactive();
   syncBottomPanel();
 }
@@ -536,7 +542,7 @@ ipcMain.on("dismissNotification", (_, id) => {
     { windowsHide: true, timeout: 15000, env: { ...process.env, ISLET_TAG: w.tag, ISLET_GROUP: w.group || "", ISLET_AUMID: w.aumid } },
     (err, out) => { if (err || String(out).trim() !== "ok") console.warn("dismiss notification", err?.message || String(out).trim()); });
 });
-ipcMain.on("openNotification", (_, id) => {
+function openNotification(id) {
   const t = notifTargets.get(id);
   if (!t) return;
   if (t.file) shell.showItemInFolder(t.file);
@@ -544,7 +550,8 @@ ipcMain.on("openNotification", (_, id) => {
   // AUMIDs (Store apps and Start Menu apps) open through the Apps folder
   else if (t.aumid && !/\\/.test(t.aumid)) spawn("explorer.exe", [`shell:AppsFolder\\${t.aumid}`], { detached: true }).on("error", e => console.warn("open", e.message));
   else if (t.aumid) spawn(t.aumid.replace(/^\{[^}]+\}\\/, process.env.WINDIR + "\\System32\\"), [], { detached: true }).on("error", e => console.warn("open", e.message));
-});
+}
+ipcMain.on("openNotification", (_, id) => openNotification(id));
 // only folders a session reported (knownCwds, filled by readClaude) are opened
 ipcMain.on("openProject", (_, cwd) => { const dir = projectToOpen(cwd, knownCwds); if (dir) shell.openPath(dir); });
 
@@ -935,6 +942,9 @@ function openSettings() {
   windowGuard.guard(settingsWin, settingsPage);
   settingsWin.loadFile(settingsPage);
 }
+ipcMain.on("settings:quit", event => {
+  if (event.sender === settingsWin?.webContents) app.quit();
+});
 const settingsView = () => ({ ...config, hooks: bridge.installed(), login: login(), petName: loadPet(config.customPet)?.name || "" });
 // custom pet: pick a Codex Pets pack (.zip or pet.json) the user downloaded; it is checked and copied into userData/pets
 ipcMain.handle("settings:pickPet", async () => {
@@ -1043,6 +1053,7 @@ function sendTheme() {
   if (win && !win.isDestroyed()) win.webContents.setZoomFactor(scale());
   sendBottomAppearance(bottomPanel);
   sendBottomAppearance(bottomMenu);
+  if (notificationDrawer?.isVisible()) sendDrawerData();
   send("theme", { topAlwaysOpen: config.topAlwaysOpen, clockPanel: config.clockPanel, showBattery: config.showBattery, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
 }
 // the name the pet and the dashboard greet you by: the one from settings, else the Windows account name
@@ -1348,14 +1359,20 @@ app.whenReady().then(() => {
   notifications.watch(async ({ aumid, xml, tag, group, ...n }) => {
     if (aumid && bannersSaved && !(aumid in bannersSaved)) applyBanners([aumid]); // an app seen for the first time
     if (!config.notifications || welcomePending) return;
-    if (dndActive()) return missed.add(n.app);
+    const quiet = dndActive();
     // what a click opens: the toast's own link when it has one, else the app
     const { link, reply } = notifications.actionsOf(xml);
     const id = ++notifCount;
     notifTargets.set(id, { ...(link ? { url: link } : { aumid }), win: { aumid, tag, group } });
     if (notifTargets.size > 50) notifTargets.delete(notifTargets.keys().next().value);
     // the pop-up's buttons (#225): Open, Snooze, Dismiss (needs the tag to find it again), Reply in the app
-    send("notification", { ...n, id, icon: await icons.forNotification(aumid, xml), actions: { dismiss: !!(tag && aumid), reply } });
+    const item = { ...n, id, icon: await icons.forNotification(aumid, xml), actions: { dismiss: !!(tag && aumid), reply } };
+    notificationHistory.unshift(item);
+    notificationHistory.sort((a, b) => b.id - a.id);
+    notificationHistory.length = Math.min(notificationHistory.length, 30);
+    if (notificationDrawer?.isVisible()) sendDrawerData();
+    if (quiet) missed.add(n.app);
+    else send("notification", item);
   });
   // reload settings when the file is edited by hand
   fs.watchFile(configPath(), { interval: 2000 }, () => {
@@ -1706,3 +1723,71 @@ function refreshBackgroundApps() {
   }
   return backgroundRequest;
 }
+
+// Recent local Windows notifications, shown in a separate shaped window beside the notch.
+const notificationHistory = [];
+let notificationDrawer = null, drawerHideTimer;
+let notchRequestsDrawer = false, drawerHovered = false;
+function placeNotificationDrawer() {
+  const work = targetDisplay().workArea;
+  const bounds = win.getBounds();
+  const width = Math.min(320, work.width);
+  const right = bounds.x + Math.round((BASE_W + 640) / 2 * scale()) + 12;
+  const beside = right + width <= work.x + work.width;
+  const x = beside ? right : work.x + work.width - width;
+  const y = beside ? Math.max(work.y, bounds.y + 6) : Math.max(work.y, bounds.y + Math.round(BASE_H * scale()) + 6);
+  notificationDrawer.setBounds({ x, y, width, height: Math.max(100, Math.min(310, work.y + work.height - y)) });
+}
+function sendDrawerData() {
+  if (!notificationDrawer || notificationDrawer.isDestroyed()) return;
+  notificationDrawer.webContents.send("drawer-theme", studio.forNotch(config).tokens);
+  notificationDrawer.webContents.send("drawer-items", notificationHistory);
+}
+function syncNotificationDrawer(active) {
+  notchRequestsDrawer = active;
+  clearTimeout(drawerHideTimer);
+  if (!active) {
+    drawerHideTimer = setTimeout(() => {
+      if (!notchRequestsDrawer && !drawerHovered && notificationDrawer?.isVisible()) notificationDrawer.hide();
+    }, 700);
+    return;
+  }
+  if (!win?.isVisible()) return;
+  if (notificationDrawer && !notificationDrawer.isDestroyed()) {
+    placeNotificationDrawer();
+    if (!notificationDrawer.webContents.isLoading()) {
+      sendDrawerData();
+      notificationDrawer.showInactive();
+    }
+    return;
+  }
+  const drawerWindow = new BrowserWindow({
+    title: "BayhanWinUİ | Bildirimler", frame: false, transparent: true, resizable: false,
+    movable: false, skipTaskbar: true, show: false, hasShadow: false,
+    webPreferences: { sandbox: true, preload: path.join(__dirname, "notification-drawer-preload.js") },
+  });
+  notificationDrawer = drawerWindow;
+  drawerWindow.setAlwaysOnTop(true, "floating");
+  placeNotificationDrawer();
+  const page = path.join(__dirname, "..", "renderer", "notification-drawer.html");
+  windowGuard.guard(drawerWindow, page);
+  drawerWindow.on("ready-to-show", () => {
+    if (notchRequestsDrawer && win?.isVisible()) {
+      sendDrawerData();
+      drawerWindow.showInactive();
+    }
+  });
+  drawerWindow.on("closed", () => { if (notificationDrawer === drawerWindow) { notificationDrawer = null; drawerHovered = false; } });
+  drawerWindow.loadFile(page);
+}
+ipcMain.on("notch-drawer-visible", (event, active) => {
+  if (event.sender === win?.webContents && typeof active === "boolean") syncNotificationDrawer(active);
+});
+ipcMain.on("drawer-hover", (event, active) => {
+  if (event.sender !== notificationDrawer?.webContents) return;
+  drawerHovered = !!active;
+  if (!drawerHovered && !notchRequestsDrawer) syncNotificationDrawer(false);
+});
+ipcMain.on("drawer-open", (event, id) => {
+  if (event.sender === notificationDrawer?.webContents && notificationHistory.some(item => item.id === id)) openNotification(id);
+});
