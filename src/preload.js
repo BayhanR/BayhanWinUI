@@ -99,6 +99,8 @@ contextBridge.exposeInMainWorld("bridge", {
   control: cmd => ipcRenderer.send("control", cmd),
   hover: over => ipcRenderer.send("hover", over),
   notchBox: box => ipcRenderer.send("notchBox", box),
+  notchOpen: open => ipcRenderer.send("notchOpen", !!open),
+  onNotchLeave: on("notchLeave"),
   seek: sec => ipcRenderer.send("seek", sec),
   volume: delta => ipcRenderer.send("volume", delta),
   like: () => ipcRenderer.send("like"),

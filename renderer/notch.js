@@ -21,7 +21,10 @@ function setOpen(o) {
   if (o && !was) { openedAt = Date.now(); prefetchQuick(); notch.classList.add("hopin"); setTimeout(() => notch.classList.remove("hopin"), 700); }
   if (!o && was) setTimeout(() => { if (pillClosed() && !notch.classList.contains("showtime")) petScene("jumpout"); }, 450); // once the pill has shrunk back
   notch.classList.toggle("open", o); notch.setAttribute("aria-expanded", o);
-  if (was !== o) window.bridge.drawerVisible(o && hovering);
+  if (was !== o) {
+    window.bridge.drawerVisible(o && hovering);
+    window.bridge.notchOpen?.(o);
+  }
 }
 // Home's tiles and sliders come from PowerShell (~0.7 s): start reading as the notch opens, so the
 // values are there by the time Home shows, and wake the mixer's helper so "Uygulamalar" opens at once
@@ -72,9 +75,18 @@ notch.addEventListener("mouseleave", () => {
 });
 // clicking anywhere outside takes focus from the window: shrink back to the pill
 window.addEventListener("blur", () => {
+  if (!notch.matches(":hover")) hovering = false;
   window.bridge.hover(hovering); // the hotkey made the window take mouse clicks; back to click-through unless the pointer is on it
   clearTimeout(hoverTimer);
   if (!perms.length) setOpen(false);
+});
+window.bridge.onNotchLeave?.(() => {
+  hovering = false;
+  window.bridge.hover(false);
+  window.bridge.drawerVisible(false);
+  clearTimeout(hoverTimer);
+  const editing = document.hasFocus() && !!document.activeElement?.closest?.("input, textarea, select, [contenteditable]");
+  if (!perms.length && !editing) setOpen(false);
 });
 window.bridge.onToggle(() => {
   if (theme.topAlwaysOpen) return;
@@ -1342,7 +1354,12 @@ notch.addEventListener("dragover", e => {
   if ($("shelfPanel").hidden) showPanel("shelfPanel");
   $("shelfPanel").classList.add("dropping");
 });
-notch.addEventListener("dragleave", () => $("shelfPanel").classList.remove("dropping"));
+notch.addEventListener("dragleave", e => {
+  if (e.relatedTarget && notch.contains(e.relatedTarget)) return;
+  $("shelfPanel").classList.remove("dropping");
+  clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => { if (!hovering && !perms.length) setOpen(false); }, 350);
+});
 notch.addEventListener("drop", e => {
   e.preventDefault();
   $("shelfPanel").classList.remove("dropping");

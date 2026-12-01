@@ -37,6 +37,7 @@ const { loadLinks, saveLinks } = require("./links");
 const phoneDrop = require("./phone-drop");
 const { missedLog } = require("./missed");
 const { shapeRect, sameRect } = require("./shape");
+const { isCursorInsideNotch } = require("./notch-watch");
 const QRCode = require("qrcode");
 const petPack = require("./pet-pack");
 const petsDir = () => path.join(app.getPath("userData"), "pets");
@@ -157,6 +158,44 @@ function applyShape() {
   } catch (e) { console.warn("shape", e.message); }
 }
 ipcMain.on("notchBox", (_, r) => { notchBox = r; applyShape(); });
+let notchIsOpen = false, notchOutsideSince = 0, notchWatch = null;
+function stopNotchWatch() {
+  clearInterval(notchWatch);
+  notchWatch = null;
+  notchOutsideSince = 0;
+}
+function syncNotchWatch() {
+  if (!notchIsOpen || config.topAlwaysOpen || !win || win.isDestroyed() || !win.isVisible()) {
+    stopNotchWatch();
+    return;
+  }
+  if (notchWatch) return;
+  notchWatch = setInterval(() => {
+    if (!notchIsOpen || config.topAlwaysOpen || !win || win.isDestroyed() || !win.isVisible()) {
+      stopNotchWatch();
+      return;
+    }
+    const drawerBounds = notificationDrawer && !notificationDrawer.isDestroyed() && notificationDrawer.isVisible()
+      ? notificationDrawer.getBounds() : null;
+    if (isCursorInsideNotch(screen.getCursorScreenPoint(), win.getBounds(), appliedShape, drawerBounds, drawerHovered)) {
+      notchOutsideSince = 0;
+      return;
+    }
+    const now = Date.now();
+    if (!notchOutsideSince) { notchOutsideSince = now; return; }
+    if (now - notchOutsideSince >= 360) {
+      notchOutsideSince = now;
+      send("notchLeave");
+    }
+  }, 120);
+  notchWatch.unref?.();
+}
+ipcMain.on("notchOpen", (event, open) => {
+  if (event.sender !== win?.webContents) return;
+  notchIsOpen = !!open;
+  notchOutsideSince = 0;
+  syncNotchWatch();
+});
 // ---- Spotify via Windows media session ----
 function lines(stream, fn) {
   // one decoder for the whole stream: a character split across chunks stays whole
@@ -268,11 +307,14 @@ function applyVisibility() {
   const hide = fullscreen && config.hideInFullscreen;
   if (hide && win.isVisible()) {
     win.hide();
+    notchIsOpen = false;
+    stopNotchWatch();
+    send("notchLeave");
     drawerHovered = false;
     syncNotificationDrawer(false);
     notificationDrawer?.hide();
   }
-  else if (!hide && !win.isVisible()) win.showInactive();
+  else if (!hide && !win.isVisible()) { win.showInactive(); syncNotchWatch(); }
   syncBottomPanel();
 }
 
@@ -1054,6 +1096,7 @@ function sendTheme() {
   sendBottomAppearance(bottomPanel);
   sendBottomAppearance(bottomMenu);
   if (notificationDrawer?.isVisible()) sendDrawerData();
+  syncNotchWatch();
   send("theme", { topAlwaysOpen: config.topAlwaysOpen, clockPanel: config.clockPanel, showBattery: config.showBattery, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
 }
 // the name the pet and the dashboard greet you by: the one from settings, else the Windows account name
