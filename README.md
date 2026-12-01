@@ -11,7 +11,7 @@ BayhanWinUİ, Windows 10 ve 11 için ücretsiz ve açık kaynaklı bir üst pane
 
 Alt panel, ekranın alt kenarına boşluksuz oturur ve açık uygulamaların ikonları geldikçe genişler. Windows görev çubuğunu otomatik gizlemek istersen **Windows Ayarları → Kişiselleştirme → Görev çubuğu** bölümünden bunu açabilirsin. Windows 11 Araç Takımları düğmesi, Windows 11’de görünür.
 
-Alt paneldeki hoparlör simgesinden Windows'un varsayılan ses çıkışını veya mikrofon girişini seçebilir ve ses seviyesini ayarlayabilirsin. Üst ok Windows’un gizli simge panelini açar. Alt panele sağ tıklayınca Görev Yöneticisi, Görev Görünümü, Masaüstünü Göster ve görev çubuğu ayarları açılır.
+Alt paneldeki hoparlör simgesinden Windows'un varsayılan ses çıkışını veya mikrofon girişini seçebilir ve ses seviyesini ayarlayabilirsin. Üst ok BayhanWinUİ’nin arka plan uygulamaları panelini açar. Sol tık uygulamayı açar, sağ tık BayhanWinUİ’nin işlem menüsünü gösterir. Uygulamaların kendi tepsi menüleri için paneldeki **Windows simge menüsünü aç** düğmesini kullan. Windows’un kaydettiği simge bilgileri bulunamazsa özel liste boş olabilir. Alt panele sağ tıklayınca Görev Yöneticisi, Görev Görünümü, Masaüstünü Göster ve görev çubuğu ayarları açılır.
 
 ## Özellikler
 

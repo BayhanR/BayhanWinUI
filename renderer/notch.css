@@ -923,3 +923,8 @@ button.link:hover { background: var(--secondary); }
 .bayhan-reminders li span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bayhan-reminders button { width: auto; padding: 0 7px; white-space: nowrap; }
 #remindWhen { color-scheme: dark; flex: 0 1 170px; }
+/* Keep the dashboard's controls inside its space above the tool dock. */
+.notch.dash #dashPanel { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#dashPanel > * { flex-shrink: 0; }
+#dashPanel .qtiles { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+#dashPanel .qslide input { min-width: 0; }

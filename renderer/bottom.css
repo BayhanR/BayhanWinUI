@@ -99,3 +99,14 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 .volume-row input { grid-column: 1 / -1; width: 100%; accent-color: var(--mark); }
 :root[data-motion="off"] .bar, :root[data-motion="off"] .popover { animation: none; }
 :root[data-motion="off"] button { transition: none; }
+
+#tray-apps {
+  min-height: 46px; max-height: 78px; overflow-y: auto; scrollbar-width: thin;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; padding: 3px;
+}
+#tray-apps button { display: grid; place-items: center; height: 35px; padding: 0; min-width: 0; }
+#tray-apps button img { height: 23px; width: 23px; object-fit: contain; }
+#tray-apps button[aria-pressed="true"] { background: var(--over); }
+#tray-actions { display: flex; gap: 4px; border-block: 1px solid var(--stroke); margin-top: 5px; padding: 3px 0; }
+#tray-actions button { flex: 0 1 auto; width: auto; }
+#tray-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

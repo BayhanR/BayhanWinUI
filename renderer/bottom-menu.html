@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
 <title>BayhanWinUİ | Alt panel menüsü</title>
 <link rel="stylesheet" href="bottom.css">
 </head>
@@ -19,6 +19,16 @@
     <button data-action="windows-taskbar">Windows görev çubuğu ayarları</button>
     <button data-action="settings">BayhanWinUİ ayarları</button>
     <button data-action="hide-bottom">Alt paneli gizle</button>
+  </section>
+  <section id="tray" hidden aria-label="Arka plan uygulamaları">
+    <h1>Arka plan uygulamaları</h1>
+    <div id="tray-apps" aria-label="Uygulamalar"></div>
+    <div id="tray-actions" hidden>
+      <button id="tray-open">Uygulamayı aç</button>
+      <button id="tray-location">Dosya konumunu göster</button>
+    </div>
+    <p role="status" id="tray-status"></p>
+    <button data-action="native-tray">Windows simge menüsünü aç</button>
   </section>
   <section id="audio" hidden aria-label="Ses aygıtları">
     <h1>Ses aygıtları</h1>

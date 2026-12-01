@@ -1,8 +1,9 @@
 const bar = window.bottomBar;
-const audio = new URLSearchParams(location.search).get("view") === "audio";
+const view = new URLSearchParams(location.search).get("view");
+const audio = view === "audio";
 const status = document.querySelector("#audio-status");
 const selects = [document.querySelector("#outputs"), document.querySelector("#inputs")];
-const activePanel = document.querySelector(audio ? "#audio" : "#context");
+const activePanel = document.querySelector(view === "tray" ? "#tray" : audio ? "#audio" : "#context");
 activePanel.hidden = false;
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !event.defaultPrevented) bar.action("close-menu");
@@ -30,7 +31,7 @@ if (audio) {
   }
   for (const select of selects) select.onchange = () => refresh("audio-select", select.value);
   refresh("audio-list");
-} else {
+} else if (view === "context") {
   bar.action("capabilities").then(capabilities => { document.querySelector("#windows-widgets").hidden = !capabilities?.widgets; });
   activePanel.querySelector("button").focus({ preventScroll: true });
   activePanel.addEventListener("keydown", event => {
@@ -69,4 +70,50 @@ if (audio) {
     if (select === selects[0]) setTimeout(() => volume(), 500);
   });
   volume();
+}
+
+if (view === "tray") {
+  const list = document.querySelector("#tray-apps");
+  const actions = document.querySelector("#tray-actions");
+  const feedback = document.querySelector("#tray-status");
+  let selected = null;
+  const action = name => { if (selected) bar.action(name, selected.id); };
+  document.querySelector("#tray-open").onclick = () => action("background-open");
+  document.querySelector("#tray-location").onclick = () => action("background-location");
+  function showActions(item, button) {
+    selected = item;
+    for (const icon of list.querySelectorAll("button")) icon.setAttribute("aria-pressed", String(icon === button));
+    actions.hidden = false;
+    feedback.textContent = item.title;
+    document.querySelector("#tray-open").focus();
+  }
+  feedback.textContent = "Yükleniyor…";
+  bar.action("background-list").then(apps => {
+    feedback.textContent = apps?.length ? "" : "Algılanan arka plan simgesi yok.";
+    for (const item of apps ?? []) {
+      const button = document.createElement("button");
+      button.title = item.title;
+      button.setAttribute("aria-label", item.title);
+      button.setAttribute("aria-pressed", "false");
+      if (item.icon) {
+        const img = document.createElement("img");
+        img.src = item.icon;
+        img.alt = "";
+        button.append(img);
+      } else {
+        const symbol = document.createElement("span");
+        symbol.className = "generic-app";
+        button.append(symbol);
+      }
+      button.onclick = () => bar.action("background-open", item.id);
+      button.oncontextmenu = event => { event.preventDefault(); showActions(item, button); };
+      button.onkeydown = event => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          showActions(item, button);
+        }
+      };
+      list.append(button);
+    }
+  }).catch(() => { feedback.textContent = "Arka plan uygulamaları okunamadı."; });
 }

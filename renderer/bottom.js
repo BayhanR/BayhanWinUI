@@ -62,11 +62,8 @@ bar.addEventListener("contextmenu", event => {
 });
 for (const button of bar.querySelectorAll("[data-action]")) {
   button.onclick = async () => {
-    const result = await api.action(button.dataset.action);
-    if (button.dataset.action === "tray" && result !== true) {
-      button.title = result === "focused" ? "Windows bildirim alanı seçildi, Enter ile aç" : "Windows gizli simge menüsünü bulamadı";
-      button.setAttribute("aria-label", button.title);
-    }
+    const rect = button.getBoundingClientRect();
+    await api.action(button.dataset.action, rect.x + rect.width / 2);
   };
 }
 api.onAppearance(({theme, motion, clockPanel}) => {

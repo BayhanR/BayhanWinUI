@@ -51,6 +51,7 @@ const PS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"];
 const MEDIA = [...PS, path.join(__dirname, "media.ps1")];
 let win, tray, bottomPanel, bottomMenu;
 let listedAudioDevices = new Set();
+let backgroundApps = new Map();
 let bottomReady = false;
 let listedWindows = new Set();
 let dockWindows = null;
@@ -1492,14 +1493,15 @@ function syncBottomPanel() {
   bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); });
   bottomPanel.loadFile(page);
 }
-function openBottomMenu(view) {
+function openBottomMenu(view, anchor) {
   bottomMenu?.close();
   const panel = bottomPanel.getBounds();
   const work = targetDisplay().workArea;
-  const width = Math.min(view === "audio" ? 320 : 266, work.width);
-  const height = view === "audio" ? 268 : 292;
+  const width = Math.min(view === "context" ? 266 : 320, work.width);
+  const height = view === "tray" ? 234 : view === "audio" ? 268 : 292;
   const cursor = screen.getCursorScreenPoint();
-  const x = Math.max(work.x, Math.min(cursor.x - 20, work.x + work.width - width));
+  const left = Number.isFinite(anchor) ? panel.x + Math.min(panel.width, Math.max(0, anchor)) - width / 2 : cursor.x - 20;
+  const x = Math.round(Math.max(work.x, Math.min(left, work.x + work.width - width)));
   const y = Math.max(work.y, panel.y - height - 8);
   const popup = new BrowserWindow({
     x, y, width, height, frame: false, transparent: true, resizable: false,
@@ -1508,6 +1510,7 @@ function openBottomMenu(view) {
   });
   bottomMenu = popup;
   listedAudioDevices = new Set();
+  backgroundApps = new Map();
   const page = path.join(__dirname, "..", "renderer", "bottom-menu.html");
   windowGuard.guard(popup, page);
   popup.setAlwaysOnTop(true, "floating");
@@ -1534,9 +1537,24 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     if (!Number.isInteger(id) || id < 0 || id > 100) return null;
     return runScript("quickset.ps1", ["vol", String(id / 100), "-VolumeOnly"]);
   }
+  if (fromMenu && action === "background-list") {
+    const popup = bottomMenu;
+    const rows = await runScript("background-apps.ps1", []);
+    if (popup !== bottomMenu || !Array.isArray(rows)) return [];
+    backgroundApps = new Map(rows.map(row => [row.id, row]));
+    return decorateWindows(rows);
+  }
+  if (fromMenu && (action === "background-open" || action === "background-location")) {
+    const entry = backgroundApps.get(id);
+    if (!entry) return false;
+    bottomMenu.close();
+    if (action === "background-location") { shell.showItemInFolder(entry.path); return true; }
+    if (await runScript("bottom-panel.ps1", ["activate", String(entry.id)])) return true;
+    return (await shell.openPath(entry.path)) === "";
+  }
   if (fromMenu) bottomMenu.close();
   switch (action) {
-    case "audio": openBottomMenu("audio"); return true;
+    case "audio": openBottomMenu("audio", id); return true;
     case "context-menu": openBottomMenu("context"); return true;
     case "close-menu": return true;
     case "sound-settings": return shell.openExternal("ms-settings:sound");
@@ -1566,7 +1584,8 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     case "play":
       if (lastMedia?.active) media("toggle");
       return true;
-    case "tray": return runScript("tray-overflow.ps1", []);
+    case "tray": openBottomMenu("tray", id); return true;
+    case "native-tray": return runScript("tray-overflow.ps1", []);
     case "activate":
       return Number.isInteger(id) && listedWindows.has(id)
         ? runScript("bottom-panel.ps1", ["activate", String(id)]) : false;
