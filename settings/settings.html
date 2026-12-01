@@ -26,7 +26,7 @@
     </div>
     <h3 class="sub">Tema stüdyosu</h3>
     <label class="row"><span>Tema</span>
-      <select name="themeBase"><option value="bayhan">Bayhan</option><option value="midnight">Gece yarısı</option><option value="graphite">Grafit</option><option value="ocean">Okyanus</option><option value="forest">Orman</option><option value="mocha">Moka</option><option value="plum">Erik</option></select>
+      <select name="themeBase"><option value="bayhan">Siyah</option><option value="white">Beyaz</option><option value="gray">Gri</option><option value="red">Kırmızı</option><option value="midnight">Gece yarısı</option><option value="graphite">Grafit</option><option value="ocean">Okyanus</option><option value="forest">Orman</option><option value="mocha">Moka</option><option value="plum">Erik</option></select>
     </label>
     <label class="row"><span>Şekil<br><small>Çentik üst kenara bağlıdır. Ada yuvarlak bir kapsüldür. Kare daha az yuvarlatılmış köşelere sahiptir.</small></span>
       <select name="pillShape"><option value="notch">Çentik</option><option value="island">Ada</option><option value="square">Kare</option></select>
@@ -39,8 +39,6 @@
     </div>
     <div class="row col"><span class="inline themein"><input type="text" id="themeCode" maxlength="400" placeholder="islet-theme:…" aria-label="Uygulanacak tema kodu" spellcheck="false"><button type="button" class="primary" id="themeApply">Uygula</button></span></div>
     <label class="row"><span>Boştayken ince bir çizgiye küçült</span><input type="checkbox" name="idleHide"></label>
-    <label class="row"><span>Panelde evcil hayvan göster</span><input type="checkbox" name="pet"></label>
-    <div class="row"><span>Evcil hayvan <b id="petName">Kedi</b><br><small>codex-pets.net’ten bir evcil hayvan indir, ardından .zip veya pet.json dosyasını seç.</small></span><span class="btns"><button type="button" id="petDoudou">Doudou’yu kullan</button><button type="button" class="primary" id="petPick">Evcil hayvan seç…</button><button type="button" id="petClear" hidden>Kediyi kullan</button></span></div>
     <label class="row col"><span>Adın</span><input type="text" name="userName" maxlength="40" placeholder="Boş bırakırsan selamlamada Windows kullanıcı adın kullanılır"></label>
     <label class="row"><span>Tam ekran uygulama açıkken paneli gizle</span><input type="checkbox" name="hideInFullscreen"></label>
     <label class="row"><span>Şarj kablosu takılıp çıkarıldığında kara delik animasyonu oynat</span><input type="checkbox" name="powerAnim"></label>
@@ -89,6 +87,7 @@
 
   <section id="system">
     <h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>Sistem</h2>
+    <label class="row"><span>Saatin konumu</span><select name="clockPanel"><option value="top">Üst panel</option><option value="bottom">Alt panel</option></select></label>
     <label class="row"><span>Alt görev panelini göster</span><input type="checkbox" name="bottomPanel"></label>
     <label class="row"><span>Windows ile başlat</span><input type="checkbox" name="login"></label>
   </section>

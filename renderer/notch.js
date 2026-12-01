@@ -690,7 +690,7 @@ function render() {
   }
 
   // idle: nothing playing, Claude quiet, nothing to show -> a thin line (if enabled)
-  const busy = track?.playing || chip || (s && (now - s.time < 60000 || s.status === "waiting"))
+  const busy = notch.dataset.clock === "top" || track?.playing || chip || (s && (now - s.time < 60000 || s.status === "waiting"))
     || notch.classList.contains("talking") || notch.classList.contains("bh") || $("pillPriv").childElementCount || !$("pillMoon").hasAttribute("hidden");
   notch.classList.toggle("quiet", !busy); // plain black pill, just the dot
   notch.classList.toggle("playing", !!track?.playing);
@@ -1326,6 +1326,7 @@ window.bridge.onScreenshot(d => toast({ id: d.id, app: "Ekran görüntüsü", sv
 // ---- look ----
 window.bridge.onTheme(t => {
   theme = t;
+  notch.dataset.clock = t.clockPanel;
   // Theme Studio (#222): colour tokens, shape and motion
   if (t.studio) {
     const root = document.documentElement;

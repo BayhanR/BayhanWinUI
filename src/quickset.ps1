@@ -4,7 +4,7 @@
 #   quickset.ps1 mute on|off      -> mutes or unmutes the speakers
 #   quickset.ps1 bright 0..100    -> sets laptop brightness
 #   quickset.ps1 captions         -> presses Win+Ctrl+L (Windows Live captions)
-param([string]$Mode = "get", [string]$Value = "")
+param([string]$Mode = "get", [string]$Value = "", [switch]$VolumeOnly)
 $ErrorActionPreference = "SilentlyContinue"
 Add-Type @"
 using System;
@@ -59,6 +59,6 @@ switch ($Mode) {
 }
 $v = [single]0; $m = $false
 $ok = [QsVolume]::Read([ref]$v, [ref]$m)
-$cur = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Select-Object -First 1
+$cur = if (-not $VolumeOnly) { Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Select-Object -First 1 }
 $bright = if ($cur) { [int]$cur.CurrentBrightness } else { 'null' }
 '{"vol":' + $(if ($ok) { [math]::Round($v, 3).ToString($inv) } else { 'null' }) + ',"mute":' + $m.ToString().ToLower() + ',"bright":' + $bright + '}'

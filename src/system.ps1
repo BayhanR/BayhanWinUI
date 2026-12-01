@@ -71,9 +71,14 @@ function Captures {
   , @($out)
 }
 
-$last = ""
+$last = ""; $lastWindows = ""; $windowTick = 0
 $fsPrev = $false; $fsStable = $false
 while ($true) {
+  if ($windowTick % 2 -eq 0) {
+    $windows = & (Join-Path $PSScriptRoot 'open-windows.ps1')
+    if ($windows -ne $lastWindows) { $lastWindows = $windows; Write-Output ("WINDOWS " + $windows) }
+  }
+  $windowTick++
   $fsPid = [Fg]::Fullscreen()
   $own = $fsPid -and ((Get-Process -Id $fsPid).ProcessName -match '^(electron|islet)$')
   # change only after two equal readings, so a focus blip doesn't flash the notch

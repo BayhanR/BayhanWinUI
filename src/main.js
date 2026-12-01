@@ -53,6 +53,9 @@ let win, tray, bottomPanel, bottomMenu;
 let listedAudioDevices = new Set();
 let bottomReady = false;
 let listedWindows = new Set();
+let dockWindows = null;
+let iconPromises = new Map();
+let dockWidth = 262;
 app.setName('BayhanWinUİ');
 app.setAppUserModelId('com.bayhan.winui');
 
@@ -70,7 +73,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: true, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, clockPanel: "bottom", spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -192,7 +195,10 @@ function onMediaLine(l) {
       .then(icon => send("spotifyIcon", icon || null));
   }
   send("media", d);
+  const wasPlaying = lastMedia?.playing;
+  const wasActive = lastMedia?.active;
   lastMedia = d;
+  if (d.active !== wasActive || d.playing !== wasPlaying) sendBottomMedia();
   captureFor(d.active ? d.source : "");
   const key = d.active ? `${d.title}|${d.artist}` : "";
   if (key !== lastTitle) { lastTitle = key; refreshSpotifyExtras(); }
@@ -233,6 +239,7 @@ function startHelpers() {
   let latest = null, sent = null, timer = null;
   lines(helpers.stdout, l => {
     if (l.startsWith("M ")) onMediaLine(l.slice(2));
+    else if (l.startsWith("W ")) updateDockWindows(l.slice(2));
     else if (l.startsWith("S ")) onSystemLine(l.slice(2));
     else if (l.startsWith("H ")) onVolumeHudLine(l.slice(2));
     else if (l.startsWith("VOL ")) send("volume", Number(l.slice(4)));
@@ -962,7 +969,7 @@ ipcMain.handle("settings:save", (_, v) => {
     ...config,
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
-    bottomPanel: !!v.bottomPanel, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
+    bottomPanel: !!v.bottomPanel, clockPanel: v.clockPanel === "top" ? "top" : "bottom", idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
     notifications: !!v.notifications, hideWindowsBanners: !!v.hideWindowsBanners, dnd: !!v.dnd, dndFrom: time(v.dndFrom), dndTo: time(v.dndTo),
@@ -1027,7 +1034,9 @@ function wallpaperThumb() {
 }
 function sendTheme() {
   if (win && !win.isDestroyed()) win.webContents.setZoomFactor(scale());
-  send("theme", { wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: config.pet !== false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: loadPet(config.customPet), studio: studio.forNotch(config) });
+  sendBottomAppearance(bottomPanel);
+  sendBottomAppearance(bottomMenu);
+  send("theme", { clockPanel: config.clockPanel, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
 }
 // the name the pet and the dashboard greet you by: the one from settings, else the Windows account name
 function displayName() {
@@ -1271,13 +1280,6 @@ function buildMenu() {
     { label: "Ayar dosyasını aç", click: () => shell.openPath(configPath()) },
     // the guide ships beside app.asar (extraResources); from source it is at the repo root
     { label: "Kullanım kılavuzu", click: () => shell.openExternal("https://github.com/goprocker/Islet#usage") },
-    // play one of the custom pet's stage scenes now (notch.js SCENES), to see it without waiting for its trigger
-    { label: "Evcil hayvan animasyonu oynat", submenu: [["Koş", "run"], ["Ce-ee", "peek"], ["Oturum tamamlandı", "victory"], ["Oturum yanıt bekliyor", "wave"],
-      ["Dans", "dance"], ["Uykulu", "sleep"], ["Düşük pil", "tired"], ["Şarj heyecanı", "zoom"], ["Odak bitkisi", "carry"], ["Dışarı zıpla", "jumpout"],
-      ["Kod yazıyor", "typing"], ["Düşünüyor", "thinking"], ["Testler çalışıyor", "testing"], ["Testler geçti", "pass"], ["Testler başarısız", "fail"], ["CI başarısız, hata aranıyor", "bughunt"], ["Yayımlandı", "ship"],
-      ["Panelden kay", "ooze"], ["Soğuktan titre", "shiver"], ["Sıcak gün", "heat"], ["Toplantıya yetiş", "rush"], ["Beğenilen şarkı", "hearts"], ["Meditasyon", "meditate"],
-      ["Günaydın", "morning"], ["Müzik keyfi", "jam"], ["Gerin", "stretch"], ["Etrafa bak", "lookabout"], ["Esne", "yawn"]]
-      .map(([label, id]) => ({ label, click: () => send("petScene", id) })) },
     { label: "Windows ile başlat", type: "checkbox", checked: login(), click: () => { setLogin(!login()); buildMenu(); } },
     { type: "separator" },
     { label: "Çıkış", click: () => { app.isQuitting = true; app.quit(); } },
@@ -1454,11 +1456,11 @@ app.whenReady().then(() => {
 // ---- BayhanWinUİ bottom task panel ----
 function placeBottomPanel() {
   if (!bottomPanel || bottomPanel.isDestroyed()) return;
-  const { x, y, width, height } = targetDisplay().workArea;
-  const panelWidth = Math.min(620, width - 16);
+  const { x, y, width, height } = targetDisplay().bounds;
+  const panelWidth = Math.min(dockWidth, width - 12);
   const panelHeight = 48;
   bottomPanel.setBounds({
-    x: Math.round(x + (width - panelWidth) / 2), y: y + height - panelHeight - 8,
+    x: Math.round(x + (width - panelWidth) / 2), y: y + height - panelHeight,
     width: panelWidth, height: panelHeight,
   });
 }
@@ -1477,11 +1479,16 @@ function syncBottomPanel() {
     skipTaskbar: true, hasShadow: false, show: false, title: "BayhanWinUİ | Alt panel",
     webPreferences: { preload: path.join(__dirname, "bottom-preload.js"), sandbox: true },
   });
-  bottomPanel.setAlwaysOnTop(true, "floating");
+  bottomPanel.setAlwaysOnTop(true, "screen-saver");
   placeBottomPanel();
   const page = path.join(__dirname, "..", "renderer", "bottom.html");
   windowGuard.guard(bottomPanel, page);
   bottomReady = false;
+  bottomPanel.webContents.on("did-finish-load", () => {
+    sendBottomAppearance(bottomPanel);
+    sendBottomMedia();
+    if (dockWindows) bottomPanel.webContents.send("bottom-windows", dockWindows);
+  });
   bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); });
   bottomPanel.loadFile(page);
 }
@@ -1490,7 +1497,7 @@ function openBottomMenu(view) {
   const panel = bottomPanel.getBounds();
   const work = targetDisplay().workArea;
   const width = Math.min(view === "audio" ? 320 : 266, work.width);
-  const height = view === "audio" ? 212 : 228;
+  const height = view === "audio" ? 268 : 292;
   const cursor = screen.getCursorScreenPoint();
   const x = Math.max(work.x, Math.min(cursor.x - 20, work.x + work.width - width));
   const y = Math.max(work.y, panel.y - height - 8);
@@ -1504,6 +1511,7 @@ function openBottomMenu(view) {
   const page = path.join(__dirname, "..", "renderer", "bottom-menu.html");
   windowGuard.guard(popup, page);
   popup.setAlwaysOnTop(true, "floating");
+  popup.webContents.on("did-finish-load", () => sendBottomAppearance(popup));
   popup.once("ready-to-show", () => popup.show());
   popup.on("blur", () => popup.close());
   popup.on("closed", () => { if (bottomMenu === popup) bottomMenu = null; });
@@ -1520,6 +1528,11 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     const list = await runScript("audio-devices.ps1", args);
     if (bottomMenu === menu && Array.isArray(list)) listedAudioDevices = new Set(list.map(device => device.id));
     return list;
+  }
+  if (fromMenu && action === "audio-volume") {
+    if (id === undefined) return runScript("quickset.ps1", ["get", "", "-VolumeOnly"]);
+    if (!Number.isInteger(id) || id < 0 || id > 100) return null;
+    return runScript("quickset.ps1", ["vol", String(id / 100), "-VolumeOnly"]);
   }
   if (fromMenu) bottomMenu.close();
   switch (action) {
@@ -1539,11 +1552,21 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       buildMenu();
       return true;
     case "list": {
-      const list = await runScript("bottom-panel.ps1", ["list", String(process.pid)]);
-      if (!Array.isArray(list)) return null;
-      listedWindows = new Set(list.map(item => item.id));
-      return list;
+      if (dockWindows) return dockWindows;
+      const rows = await runScript("bottom-panel.ps1", ["list"]);
+      if (!dockWindows && rows) await updateDockWindows(JSON.stringify(rows));
+      return dockWindows;
     }
+    case "measure":
+      if (Number.isInteger(id) && id > 0 && id <= 3000 && dockWidth !== id) {
+        dockWidth = id;
+        placeBottomPanel();
+      }
+      return true;
+    case "play":
+      if (lastMedia?.active) media("toggle");
+      return true;
+    case "tray": return runScript("tray-overflow.ps1", []);
     case "activate":
       return Number.isInteger(id) && listedWindows.has(id)
         ? runScript("bottom-panel.ps1", ["activate", String(id)]) : false;
@@ -1564,3 +1587,35 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     default: return false;
   }
 });
+
+function sendBottomAppearance(target) {
+  if (target && !target.isDestroyed()) {
+    target.webContents.send("bottom-appearance", { theme: config.themeBase, motion: config.motion, clockPanel: config.clockPanel });
+  }
+}
+function sendBottomMedia() {
+  if (bottomPanel && !bottomPanel.isDestroyed()) {
+    bottomPanel.webContents.send("bottom-media", { active: !!lastMedia?.active, playing: !!lastMedia?.playing });
+  }
+}
+let dockUpdate = 0;
+async function decorateWindows(list) {
+  if (!Array.isArray(list)) return [];
+  const icons = iconPromises;
+  for (const item of list) {
+    if (!item.path || icons.has(item.path)) continue;
+    if (icons.size >= 128) icons.delete(icons.keys().next().value);
+    icons.set(item.path, app.getFileIcon(item.path, { size: "normal" }).then(icon => icon.toDataURL()).catch(() => ""));
+  }
+  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, icon: await icons.get(item.path) || "" })));
+}
+async function updateDockWindows(line) {
+  const seq = ++dockUpdate;
+  let list;
+  try { list = JSON.parse(line); } catch { return; }
+  const entries = await decorateWindows(list);
+  if (seq !== dockUpdate) return;
+  dockWindows = entries;
+  listedWindows = new Set(dockWindows.map(item => item.id));
+  if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", dockWindows);
+}

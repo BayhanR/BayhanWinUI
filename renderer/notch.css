@@ -343,8 +343,10 @@ button.link:hover { color: var(--text); }
 /* quiet (nothing playing, not charging, Claude idle): black pill with only the dot, centred */
 .notch.quiet .pill > :not(.dot):not(.pet):not(.petsay):not(.ptime) { display: none; }
 /* the time, always in the closed pill */
-.pill .ptime { font-size: 12px; font-weight: 600; color: #fafafa; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pill .ptime { display: none; } /* no clock in the closed pill: Windows already shows the time */
+.pill .ptime { font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill .ptime { display: none; }
+.notch[data-clock="top"] .pill .ptime { display: inline; }
+.notch[data-clock="bottom"] .stat #clock, .notch[data-clock="bottom"] .stat #date:not(.vol) { display: none; }
 /* what the cat says, beside it in the closed pill */
 .petsay { display: none; font-size: 12px; font-weight: 600; color: #fafafa; white-space: nowrap; animation: sayin .25s ease-out; }
 .notch.talking:not(.open) .petsay { display: block; }
@@ -889,8 +891,7 @@ button.link:hover { background: var(--secondary); }
   --spring: linear(0, .07 5%, .36 12%, .72 21%, .96 31%, 1.027 43%, 1.01 59%, .998 76%, 1);
 }
 .notch {
-  background: linear-gradient(118deg, #7765ff25, transparent 46%, #4edce218),
-              linear-gradient(180deg, #ffffff16, transparent 58%), var(--ink);
+  background: var(--ink);
   box-shadow: inset 0 1px 0 #ffffff38, inset 0 0 0 1px #a6aaff28;
 }
 .notch.open {

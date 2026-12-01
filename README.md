@@ -7,23 +7,23 @@ BayhanWinUİ, Windows 10 ve 11 için ücretsiz ve açık kaynaklı bir üst pane
 1. Windows x64 ZIP paketinin tamamını bir klasöre çıkar.
 2. `BayhanWinUI.exe` dosyasını aç. İlk açılış penceresinde kullanmak istediğin seçenekleri seç.
 3. Üst paneli açmak için imleci ekranın üst ortasına getir. `Ctrl+Alt+N` ile üst panelin görünümünü değiştir.
-4. Alt panel varsayılan olarak görünür. Sistem tepsisinde BayhanWinUİ simgesine sağ tıklayarak veya **Ayarlar → Sistem → Alt görev panelini göster** seçeneğinden açıp kapatabilirsin.
+4. Alt panel varsayılan olarak görünür. Saatin yerini **Ayarlar → Sistem → Saatin konumu** bölümünden seçebilirsin. Sistem tepsisinde BayhanWinUİ simgesine sağ tıklayarak veya **Ayarlar → Sistem → Alt görev panelini göster** seçeneğinden açıp kapatabilirsin.
 
-Alt panel, Windows görev çubuğunun üzerinde durur. Windows görev çubuğunu otomatik gizlemek istersen **Windows Ayarları → Kişiselleştirme → Görev çubuğu** bölümünden bunu açabilirsin. Windows 11 Araç Takımları düğmesi, Windows 11’de görünür.
+Alt panel, ekranın alt kenarına boşluksuz oturur ve açık uygulamaların ikonları geldikçe genişler. Windows görev çubuğunu otomatik gizlemek istersen **Windows Ayarları → Kişiselleştirme → Görev çubuğu** bölümünden bunu açabilirsin. Windows 11 Araç Takımları düğmesi, Windows 11’de görünür.
 
-Alt paneldeki hoparlör simgesinden Windows'un varsayılan ses çıkışını veya mikrofon girişini seçebilirsin. Alt panele sağ tıklayınca Görev Yöneticisi, Görev Görünümü, Masaüstünü Göster ve görev çubuğu ayarları açılır.
+Alt paneldeki hoparlör simgesinden Windows'un varsayılan ses çıkışını veya mikrofon girişini seçebilir ve ses seviyesini ayarlayabilirsin. Üst ok Windows’un gizli simge panelini açar. Alt panele sağ tıklayınca Görev Yöneticisi, Görev Görünümü, Masaüstünü Göster ve görev çubuğu ayarları açılır.
 
 ## Özellikler
 
 - **Alt görev paneli** — Başlat, dosya ve uygulama arama, Dosya Gezgini, Görev Görünümü, açık uygulamalara geçiş, Windows hızlı ayarları, varsayılan ses giriş ve çıkış seçimi, bildirim merkezi, saat ve takvim.
 - **Üst panel** — Müzik denetimleri ve senkron şarkı sözleri, pano geçmişi, sürükle-bırak dosya rafı ve QR kodla aynı ağda telefonla dosya aktarımı.
 - **Verimlilik** — Hatırlatıcılar, Pomodoro ve kronometre, dünya saati, notlar, hava durumu, takvim ve sistem istatistikleri.
-- **Özelleştirme** — Tema, vurgu rengi, panel şekli ve hareket seçenekleri. Hareketi azaltmak için Ayarlar’daki **Hareket** seçeneğini kullanabilirsin.
+- **Özelleştirme** — Siyah, beyaz, gri ve kırmızı düz temalar, vurgu rengi, panel şekli ve hareket seçenekleri. Hareketi azaltmak için Ayarlar’daki **Hareket** seçeneğini kullanabilirsin.
 - **Entegrasyonlar** — Windows bildirimleri, Codex ve Claude Code oturum durumu ve OBS kayıt denetimleri. Bazı entegrasyonlar ek ayar gerektirir.
 
 ## Boşta çalışma
 
-Alt panel açık uygulamaları imleç veya klavye odağı geldiğinde yeniler. Ses aygıtları seçici açıldığında sorgulanır. Alt panel saati dakika başlarında, müzik göstergesi ise yeni ses verisi geldiğinde güncellenir.
+Alt panel, açık uygulama değişikliklerini mevcut sistem yardımcısından alır ve uygulama ikonlarını önbelleğe alır. Ses aygıtları seçici açıldığında sorgulanır. Alt panel saati dakika başlarında, müzik göstergesi ise yeni ses verisi geldiğinde güncellenir.
 
 ## Kaynaktan çalıştırma
 

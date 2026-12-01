@@ -1,7 +1,10 @@
 // Theme Studio (#222): colour themes, pill shapes, motion styles, and presets people can share as
 // a short code. Everything is a closed list: a code from someone else can only pick from these.
 const THEMES = {
-  bayhan: { name: "Bayhan", ink: "#101323", card: "#1a2136", secondary: "#272d49", border: "#353b60", faint: "#292e4a" },
+  bayhan: { name: "Siyah", ink: "#141414", card: "#202020", secondary: "#303030", border: "#454545", faint: "#303030" },
+  white: { name: "Beyaz", ink: "#eeeeee", card: "#ffffff", secondary: "#dddddd", border: "#aaaaaa", faint: "#cccccc", text: "#171717", muted: "#515151", primary: "#181818", "primary-fg": "#ffffff" },
+  gray: { name: "Gri", ink: "#333333", card: "#424242", secondary: "#525252", border: "#686868", faint: "#505050" },
+  red: { name: "Kırmızı", ink: "#42171a", card: "#542025", secondary: "#69272d", border: "#8f3c44", faint: "#673039" },
   midnight: { name: "Midnight", ink: "#000000", card: "#18181b", secondary: "#27272a", border: "#27272a", faint: "#27272a" },
   graphite: { name: "Graphite", ink: "#1c1c1e", card: "#2c2c2e", secondary: "#3a3a3c", border: "#3a3a3c", faint: "#3a3a3c" },
   ocean: { name: "Ocean", ink: "#08111f", card: "#0f1d33", secondary: "#182a47", border: "#1e3456", faint: "#1e3456" },
@@ -25,7 +28,7 @@ function clean(v = {}) {
 // what the notch needs: the colour tokens, the shape and the motion
 function forNotch(config) {
   const s = clean(config), { name, ...tokens } = THEMES[s.themeBase];
-  return { ...s, tokens };
+  return { ...s, tokens: { text: "#fafafa", muted: "#a1a1aa", primary: "#fafafa", "primary-fg": "#18181b", ...tokens } };
 }
 
 // a preset as a code to paste anywhere: "islet-theme:" + base64url(JSON)

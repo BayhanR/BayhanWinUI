@@ -11,7 +11,7 @@ $ErrorActionPreference = "SilentlyContinue"
 
 $jobs = @(
   @{ Script = '& (Join-Path $root "media.ps1") watch | ForEach-Object { [Console]::Out.WriteLine("M $_") }' }
-  @{ Script = '& (Join-Path $root "system.ps1") | ForEach-Object { [Console]::Out.WriteLine("S $_") }' }
+  @{ Script = '& (Join-Path $root "system.ps1") | ForEach-Object { if ($_.StartsWith("WINDOWS ")) { [Console]::Out.WriteLine("W " + $_.Substring(8)) } else { [Console]::Out.WriteLine("S $_") } }' }
   @{ Script = '& (Join-Path $root "volume-hud.ps1") | ForEach-Object { [Console]::Out.WriteLine("H $_") }' }
   @{ Script = '& (Join-Path $root "spotify-audio.ps1")' }
 )

@@ -50,19 +50,6 @@ form.addEventListener("change", () => { if (loaded) save(); else changedEarly = 
 // picking a colour means using it
 field("accentColor").addEventListener("input", () => { form.querySelector('[name="accentMode"][value="fixed"]').checked = true; });
 
-// custom pet: shown by name, picked or cleared through the main process
-function drawPet(s) {
-  document.getElementById("petName").textContent = s.petName || "Kedi";
-  document.getElementById("petClear").hidden = !s.petName;
-  document.getElementById("petDoudou").hidden = s.customPet === "doudou";
-}
-for (const [id, call] of [["petDoudou", "useDoudou"], ["petPick", "pickPet"], ["petClear", "clearPet"]]) {
-  document.getElementById(id).addEventListener("click", async () => {
-    try { saved = await window.settings[call](); fill(saved, snapshot()); drawPet(saved); status.textContent = saved.petName ? `Evcil hayvan: ${saved.petName}` : "Kediye dönüldü."; }
-    catch (e) { status.textContent = `Evcil hayvan yüklenemedi: ${e.message.replace(/^.*Error: /, "")}`; }
-  });
-}
-
 // Theme Studio: share the current look as a code, or apply someone else's
 document.getElementById("themeCopy").addEventListener("click", async () => {
   const code = await window.settings.themeCode();
@@ -81,6 +68,6 @@ document.getElementById("themeApply").addEventListener("click", async () => {
 
 const atStart = snapshot();
 window.settings.load().then(s => {
-  saved = s; fill(s, atStart); drawPet(s); loaded = true;
+  saved = s; fill(s, atStart); loaded = true;
   if (changedEarly) save();
 });

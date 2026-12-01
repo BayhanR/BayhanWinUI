@@ -23,15 +23,7 @@ public static class BayhanWindowsShortcut {
     exit
 }
 switch ($Action) {
-    'list' {
-        $windows = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
-            $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -and
-            $_.Id -ne $WindowProcessId -and $_.ProcessName -ne 'BayhanWinUI'
-        } | Sort-Object ProcessName | ForEach-Object {
-            @{ id = $_.Id; title = $_.MainWindowTitle; name = $_.ProcessName }
-        })
-        ConvertTo-Json -InputObject $windows -Compress
-    }
+    'list' { & (Join-Path $PSScriptRoot 'open-windows.ps1') }
     'start' {
         (New-Object -ComObject WScript.Shell).SendKeys('^{ESC}')
         'true'

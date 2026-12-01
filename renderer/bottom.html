@@ -2,22 +2,22 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
 <title>BayhanWinUİ | Alt panel</title>
 <link rel="stylesheet" href="bottom.css">
 </head>
 <body>
 <nav class="bar" aria-label="Görev paneli">
   <button data-action="start" title="Başlat" aria-label="Başlat"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></button>
-  <button data-action="search" title="Uygulama ve dosya ara" aria-label="Uygulama ve dosya ara"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg></button>
-  <button data-action="files" title="Dosya Gezgini" aria-label="Dosya Gezgini"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></button>
-  <button data-action="taskview" title="Görev görünümü" aria-label="Görev görünümü"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M3 8v8m18-8v8"/></svg></button>
-  <button data-action="widgets" title="Windows araç takımları" aria-label="Windows araç takımları"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M11 4v16m0-9h10"/></svg></button>
-  <div id="windows" aria-label="Açık uygulamalar" tabindex="0"></div>
-  <button data-action="quick" title="Hızlı ayarlar" aria-label="Hızlı ayarlar"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  <button data-action="files" title="Dosya Gezgini" aria-label="Dosya Gezgini"><svg viewBox="0 0 24 24"><path class="folder-back" d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path class="folder-front" d="M3 10h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+  <div id="windows" aria-label="Açık uygulamalar"></div>
+  <span class="divider" aria-hidden="true"></span>
+  <button class="media" data-action="play" title="Oynat veya duraklat" aria-label="Oynat veya duraklat" hidden><svg viewBox="0 0 24 24"><path d="M9 6v12l10-6z"/></svg></button>
+  <button data-action="tray" title="Gizli sistem simgeleri" aria-label="Gizli sistem simgeleri"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+  <button data-action="quick" title="Hızlı ayarlar" aria-label="Hızlı ayarlar"><svg viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 3a5 5 0 0 1 6 0m-3 3h.01"/></svg></button>
   <button data-action="audio" title="Ses girişi ve çıkışı" aria-label="Ses girişi ve çıkışı"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 4V6l-5 4H3zm12-1a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></svg></button>
-  <button data-action="settings" title="BayhanWinUİ ayarları" aria-label="BayhanWinUİ ayarları"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/></svg></button>
-  <button class="clock" data-action="notifications" aria-label="Bildirim merkezi ve takvim" title="Bildirim merkezi ve takvim"><time id="clock"></time></button>
+  <button class="clock" data-action="notifications" aria-label="Bildirim merkezi ve takvim" title="Bildirim merkezi ve takvim"><time id="clock"></time><span id="date"></span></button>
+  <button data-action="notifications" aria-label="Windows bildirimleri" title="Windows bildirimleri"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8m-8 11h4"/></svg></button>
 </nav>
 <script src="bottom.js"></script>
 </body>
