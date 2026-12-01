@@ -1648,16 +1648,18 @@ let dockUpdate = 0;
 async function decorateWindows(list) {
   if (!Array.isArray(list)) return [];
   const icons = iconPromises;
-  const requests = list.filter(item => item.path && !icons.has(item.path) && /^\d+$/.test(item.handle)).slice(0, 32);
+  const keyFor = item => item.path || `window:${item.id}:${item.handle}`;
+  const requests = list.filter(item => !icons.has(keyFor(item)) && /^\d+$/.test(item.handle) && item.handle !== "0").slice(0, 32);
   const windowIcons = requests.length ? runScript("window-icons.ps1", [requests.map(({ id, handle }) => `${id}:${handle}`).join(",")]) : null;
   for (const item of list) {
-    if (!item.path || icons.has(item.path)) continue;
+    const key = keyFor(item);
+    if (icons.has(key)) continue;
     if (icons.size >= 128) icons.delete(icons.keys().next().value);
-    const promise = Promise.resolve(windowIcons).then(result => result?.[item.id] || iconsForExecutable(item.path));
-    icons.set(item.path, promise);
-    promise.then(icon => { if (!icon && icons.get(item.path) === promise) icons.delete(item.path); });
+    const promise = Promise.resolve(windowIcons).then(result => result?.[item.id] || (item.path ? iconsForExecutable(item.path) : null));
+    icons.set(key, promise);
+    promise.then(icon => { if (!icon && icons.get(key) === promise) icons.delete(key); });
   }
-  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, icon: await icons.get(item.path) || "" })));
+  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, icon: await icons.get(keyFor(item)) || "" })));
 }
 async function updateDockWindows(line) {
   const seq = ++dockUpdate;
