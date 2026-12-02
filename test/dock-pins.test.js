@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
-const { makePin, validPins, combine } = require("../src/dock-pins");
+const { makePin, validPins, combine, movePin } = require("../src/dock-pins");
 
 test("a dropped app stays on the dock after closing, and Start routes to Windows", () => {
   const pin = makePin("C:\\Users\\Sam\\Desktop\\Editor.lnk", () => ({ target: "C:\\Apps\\EDITOR.exe" }));
@@ -21,6 +21,9 @@ test("a dropped app stays on the dock after closing, and Start routes to Windows
   const shortcutPath = "C:/Users/Sam/Desktop/Store app.lnk";
   const storePin = makePin(shortcutPath, () => ({ target: "" }));
   assert.equal(validPins([storePin]), true);
+  const order = [pin, storePin];
+  assert.deepEqual(movePin(order, pin.key, storePin.key, true), [storePin, pin]);
+  assert.equal(movePin(order, pin.key, storePin.key, false), order);
   const events = new Map(), calls = [];
   const file = { name: "Store app.lnk" };
   const { runInNewContext } = require("node:vm");

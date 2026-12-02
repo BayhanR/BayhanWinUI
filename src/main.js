@@ -1859,6 +1859,15 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       refreshPinIcons();
       return true;
     }
+    case "move-pin": {
+      if (fromMenu || typeof id?.after !== "boolean") return false;
+      const order = dockPins.movePin(config.dockPins, id.key, id.anchor, id.after);
+      if (order === config.dockPins) return false;
+      config.dockPins = order;
+      saveConfig();
+      sendDockWindows();
+      return true;
+    }
     case "launch-pin": {
       if (fromMenu) return false;
       const pin = config.dockPins.find(pin => pin.key === id);

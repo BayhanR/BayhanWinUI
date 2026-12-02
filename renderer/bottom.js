@@ -25,10 +25,19 @@ function measure() {
 }
 let displayed = "";
 const windowButtons = new Map();
+const pinDragType = "application/x-bayhan-dock-pin";
 const keyFor = item => item.pinKey || item.id + ":" + item.handle;
 function buildWindowButton(item) {
   const button = document.createElement("button");
   button.className = "window";
+  if (item.pinKey) {
+    button.draggable = true;
+    button.dataset.pinKey = item.pinKey;
+    button.addEventListener("dragstart", event => {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(pinDragType, item.pinKey);
+    });
+  }
   button.onclick = () => item.pinKey ? api.action("launch-pin", item.pinKey) : api.action("activate", { id: Number(button.dataset.id), handle: button.dataset.handle });
   function openWindowMenu(event) {
     event.preventDefault();
@@ -57,6 +66,7 @@ function syncWindowButton(button, item) {
       const img = document.createElement("img");
       img.src = nextIcon;
       img.alt = "";
+      img.draggable = false;
       button.replaceChildren(img);
     } else {
       const symbol = document.createElement("span");
@@ -99,6 +109,25 @@ appList.addEventListener("wheel", event => {
   event.preventDefault();
   appList.scrollLeft += event.deltaY;
 }, { passive: false });
+function pinDropTarget(event) {
+  return event.dataTransfer.types.includes(pinDragType) ? event.target.closest("button[data-pin-key]") : null;
+}
+appList.addEventListener("dragover", event => {
+  if (!pinDropTarget(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+});
+appList.addEventListener("drop", event => {
+  const target = pinDropTarget(event);
+  if (!target) return;
+  event.preventDefault();
+  const bounds = target.getBoundingClientRect();
+  api.action("move-pin", {
+    key: event.dataTransfer.getData(pinDragType),
+    anchor: target.dataset.pinKey,
+    after: event.clientX >= bounds.left + bounds.width / 2,
+  });
+});
 let hideDock;
 bar.addEventListener("pointerenter", () => {
   clearTimeout(hideDock);

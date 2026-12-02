@@ -28,4 +28,14 @@ function combine(pins, windows, icons) {
   });
   return [...saved, ...remaining];
 }
-module.exports = { makePin, validPins, combine };
+function movePin(pins, key, anchor, after) {
+  if (key === anchor) return pins;
+  const pin = pins.find(item => item.key === key);
+  if (!pin) return pins;
+  const ordered = pins.filter(item => item !== pin);
+  const target = ordered.findIndex(item => item.key === anchor);
+  if (target < 0) return pins;
+  ordered.splice(target + (after ? 1 : 0), 0, pin);
+  return ordered.every((item, index) => item === pins[index]) ? pins : ordered;
+}
+module.exports = { makePin, validPins, combine, movePin };
