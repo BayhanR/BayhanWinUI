@@ -8,18 +8,20 @@ const fs = require("fs");
 const path = require("path");
 
 const cache = new Map();
-let index = null, indexAt = 0;
+let index = null, indexAt = 0, indexRequest = null;
 
 // one PowerShell call: Start Menu apps + installed Store packages
 function loadIndex() {
   if (index && Date.now() - indexAt < 10 * 60 * 1000) return Promise.resolve(index);
-  const cmd = "$ErrorActionPreference='SilentlyContinue'; @{ apps = @(Get-StartApps | Select-Object Name, AppID); pkgs = @(Get-AppxPackage | Select-Object PackageFamilyName, InstallLocation) } | ConvertTo-Json -Depth 3 -Compress";
-  return new Promise(resolve => {
+  if (indexRequest) return indexRequest;
+  const cmd = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $ErrorActionPreference='SilentlyContinue'; @{ apps = @(Get-StartApps | Select-Object Name, AppID); pkgs = @(Get-AppxPackage | Select-Object PackageFamilyName, InstallLocation) } | ConvertTo-Json -Depth 3 -Compress";
+  indexRequest = new Promise(resolve => {
     execFile("powershell.exe", ["-NoProfile", "-Command", cmd], { windowsHide: true, maxBuffer: 32 << 20 }, (err, out) => {
       try { index = JSON.parse(out); indexAt = Date.now(); } catch { index = index || { apps: [], pkgs: [] }; }
       resolve(index);
     });
-  });
+  }).finally(() => { indexRequest = null; });
+  return indexRequest;
 }
 
 const toUrl = img => (img && !img.isEmpty() ? img.resize({ width: 64, height: 64, quality: "best" }).toDataURL() : null);

@@ -8,16 +8,6 @@
 </head>
 <body>
 <main class="popover">
-  <section id="start" hidden aria-labelledby="start-title">
-    <header><h1 id="start-title">Başlat</h1></header>
-    <input id="start-search" type="search" placeholder="Uygulama ara" aria-label="Uygulama ara" autocomplete="off">
-    <div id="start-apps" aria-label="Yüklü uygulamalar"></div>
-    <p id="start-status" role="status">Uygulamalar yükleniyor…</p>
-    <footer>
-      <button data-action="files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z"/></svg>Dosya Gezgini</button>
-      <button data-action="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>Ayarlar</button>
-    </footer>
-  </section>
   <section id="context" hidden aria-label="Görev paneli menüsü">
     <h1>Görev paneli</h1>
     <button data-action="task-manager">Görev Yöneticisi</button>
@@ -34,6 +24,7 @@
     <h1 id="application-title"></h1>
     <button data-action="window-focus">Pencereyi öne getir</button>
     <button data-action="window-close">Pencereyi kapat</button>
+    <button data-action="unpin" hidden>Sabitlenmiş uygulamayı kaldır</button>
     <p id="application-status" role="status"></p>
   </section>
   <section id="tray" hidden aria-label="Arka plan uygulamaları">

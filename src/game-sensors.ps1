@@ -1,23 +1,37 @@
-﻿[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$cpu = $null; $gpu = $null; $gpuLoad = $null
+param([int]$ParentPid = 0)
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$ErrorActionPreference = 'SilentlyContinue'
+$filter = "SensorType = 'Temperature' OR SensorType = 'Load'"
+$provider = $null
+$ids = @{}
 foreach ($ns in 'root/LibreHardwareMonitor','root/OpenHardwareMonitor') {
-    $sensors = @(Get-CimInstance -Namespace $ns -ClassName Sensor -Filter "SensorType = 'Temperature' OR SensorType = 'Load'" -ErrorAction SilentlyContinue)
-    if (!$sensors.Count) { continue }
+    $sensors = @(Get-CimInstance -Namespace $ns -ClassName Sensor -Filter $filter)
     $package = $sensors | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Identifier -match '/(intelcpu|amdcpu|cpu)/' -and $_.Name -match 'Package|Tctl|Tdie' } | Select-Object -First 1
     $video = $sensors | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Identifier -match '/gpu' -and $_.Name -match 'GPU Core|GPU Temperature' } | Select-Object -First 1
     $load = $sensors | Where-Object { $_.SensorType -eq 'Load' -and $_.Identifier -match '/gpu' -and $_.Name -eq 'GPU Core' } | Select-Object -First 1
-    if ($package) { $cpu = [math]::Round($package.Value) }
-    if ($video) { $gpu = [math]::Round($video.Value) }
-    if ($load) { $gpuLoad = [math]::Round($load.Value) }
-    break
-}
-if ($null -eq $gpu -or $null -eq $gpuLoad) {
-    $nvidia = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
-    $bin = if ($nvidia) { $nvidia.Source } else { Join-Path $env:WINDIR 'System32/nvidia-smi.exe' }
-    if (Test-Path -LiteralPath $bin) {
-        $values = (& $bin '--query-gpu=temperature.gpu,utilization.gpu' '--format=csv,noheader,nounits' 2>$null | Select-Object -First 1) -split ','
-        if ($null -eq $gpu -and $values[0] -match '^\s*\d+\s*$') { $gpu = [int]$values[0] }
-        if ($null -eq $gpuLoad -and $values[1] -match '^\s*\d+\s*$') { $gpuLoad = [int]$values[1] }
+    foreach ($entry in @{ cpu = $package; gpu = $video; gpuLoad = $load }.GetEnumerator()) {
+        if ($entry.Value.Identifier) { $ids[$entry.Value.Identifier] = $entry.Key }
     }
+    if ($ids.Count) { $provider = $ns; break }
 }
-@{ cpu = $cpu; gpu = $gpu; gpuLoad = $gpuLoad } | ConvertTo-Json -Compress
+
+function Publish($sensors) {
+    $sample = @{ ready = $true; cpu = $null; gpu = $null; gpuLoad = $null }
+    foreach ($sensor in $sensors) {
+        if ($sensor.Identifier -and $ids.ContainsKey($sensor.Identifier) -and $null -ne $sensor.Value) {
+            $sample[$ids[$sensor.Identifier]] = [math]::Round($sensor.Value)
+        }
+    }
+    [Console]::WriteLine(($sample | ConvertTo-Json -Compress))
+}
+Publish $sensors
+if (!$provider) { exit }
+$parent = if ($ParentPid) { [Diagnostics.Process]::GetProcessById($ParentPid) } else { $null }
+if ($ParentPid -and !$parent) { exit }
+try {
+    while (!$parent -or !$parent.WaitForExit(5000)) {
+        if (!$parent) { Start-Sleep -Seconds 5 }
+        $sensors = @(Get-CimInstance -Namespace $provider -ClassName Sensor -Filter $filter)
+        Publish $sensors
+    }
+} finally { if ($parent) { $parent.Dispose() } }

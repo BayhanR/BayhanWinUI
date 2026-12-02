@@ -25,16 +25,16 @@ function measure() {
 }
 let displayed = "";
 const windowButtons = new Map();
+const keyFor = item => item.pinKey || item.id + ":" + item.handle;
 function buildWindowButton(item) {
   const button = document.createElement("button");
   button.className = "window";
-  button.dataset.key = `${item.id}:${item.handle}`;
-  button.onclick = () => api.action("activate", { id: Number(button.dataset.id), handle: button.dataset.handle });
+  button.onclick = () => item.pinKey ? api.action("launch-pin", item.pinKey) : api.action("activate", { id: Number(button.dataset.id), handle: button.dataset.handle });
   function openWindowMenu(event) {
     event.preventDefault();
     event.stopPropagation();
     const rect = button.getBoundingClientRect();
-    api.action("window-menu", { id: Number(button.dataset.id), anchor: rect.x + rect.width / 2 });
+    api.action("window-menu", { id: Number(button.dataset.id), handle: button.dataset.handle, pinKey: item.pinKey, anchor: rect.x + rect.width / 2 });
   }
   button.oncontextmenu = openWindowMenu;
   button.onkeydown = event => {
@@ -44,7 +44,8 @@ function buildWindowButton(item) {
 }
 function syncWindowButton(button, item) {
   button.dataset.id = String(item.id);
-  button.dataset.handle = item.handle;
+  button.dataset.handle = item.handle || "";
+  button.classList.toggle("inactive-pin", !!item.pinKey && !item.handle);
   if (button.title !== item.title) {
     button.title = item.title;
     button.setAttribute("aria-label", item.title);
@@ -74,7 +75,7 @@ function drawWindows(list) {
   displayed = signature;
   const activeKeys = new Set();
   const nodes = list.map(item => {
-    const key = `${item.id}:${item.handle}`;
+    const key = keyFor(item);
     activeKeys.add(key);
     let button = windowButtons.get(key);
     if (!button) {

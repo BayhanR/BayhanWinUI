@@ -6,9 +6,11 @@ Windows'un temasını sevmediğim için kendi panelimi yaptım. Windows 10 ve 11
 
 Windows x64 ZIP dosyasının tamamını çıkar ve `BayhanWinUI.exe` dosyasını aç.
 
+Güncellemek için çalışan BayhanWinUİ’yi kapat, yeni ZIP’i ayrı bir klasöre çıkar ve yeni klasördeki `BayhanWinUI.exe` dosyasını aç. Ayarların ve sabitlenmiş kısayolların kullanıcı profilinde saklanır.
+
 - Alt panelden uygulama ve dosya arayabilir, açık uygulamalara geçebilir, sağ tıklayıp pencerelerini kapatabilirsin.
 - Üst panelde müzik, pano, dosyalar ve hatırlatıcılar var.
-- Başlat menüsünde uygulamalarını ara. Bildirimler ekranın sağ ortasında görünür.
+- Başlat düğmesi Windows menüsünü açar. Bildirimler ekranın sağ ortasında görünür.
 - Saatin konumunu, pil göstergesini ve düz renk temasını Ayarlar'dan seçebilirsin.
 
 Kaynaktan çalıştırmak için Node.js 22 veya üzeriyle `npm ci` ve `npm start` komutlarını kullan.

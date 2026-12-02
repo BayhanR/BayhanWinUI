@@ -78,6 +78,7 @@ body {
 .toast:not(.open) .pill, .open .pill { opacity: 0; pointer-events: none; }
 .toast:not(.open) .toastv { opacity: 1; transition-delay: .12s; pointer-events: auto; cursor: pointer; }
 .open .full { opacity: 1; pointer-events: auto; transition-delay: .12s; }
+.notch.shape-changing, .notch.shape-changing :is(.pill, .full, .toastv) { transition: none; }
 
 /* compact */
 .pill { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 18px 0 16px; }

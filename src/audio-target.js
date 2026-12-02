@@ -21,4 +21,29 @@ function audioTarget(source) {
   return exe ? exe[1] : "";
 }
 
-module.exports = { audioTarget };
+function captureTarget(media, visible) {
+  return visible && media?.active && media.playing ? audioTarget(media.source) : "";
+}
+
+function levelForwarder(enabled, send) {
+  let timer = null, latest = null, sent = null;
+  return {
+    push(line) {
+      if (!enabled() || !/^(?:\d{1,3},){23}\d{1,3}$/.test(line)) return;
+      latest = line;
+      if (timer !== null || latest === sent) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (!enabled() || latest === sent) return;
+        sent = latest;
+        send(latest.split(",").map(Number));
+      }, 33);
+    },
+    reset() {
+      clearTimeout(timer);
+      timer = latest = sent = null;
+    },
+  };
+}
+
+module.exports = { audioTarget, captureTarget, levelForwarder };

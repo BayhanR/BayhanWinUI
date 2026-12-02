@@ -1,8 +1,8 @@
 const { createInterface } = require("node:readline");
 const path = require("node:path");
 const BROWSER = /^(chrome|msedge|firefox|brave|opera|vivaldi|iexplore|browser|waterfox|librewolf|floorp|zen|arc|msedgewebview2)$/i;
-function gameTarget(state, config) {
-  if (!config.gameStrip || !(state?.gameFullscreen ?? state?.fullscreen) || !Number.isInteger(state.fgPid) || state.fgPid < 1) return null;
+function detectGame(state, config) {
+  if (!(state?.gameFullscreen ?? state?.fullscreen) || !Number.isInteger(state.fgPid) || state.fgPid < 1) return null;
   const name = String(state.app || "").replace(/\.exe$/i, "");
   if (!name || BROWSER.test(name)) return null;
   const file = String(state.fgPath || "").toLowerCase();
@@ -10,6 +10,9 @@ function gameTarget(state, config) {
   const library = /[\\/](?:steamapps[\\/]common|epic games|xboxgames|gog games|riot games|ea games|ubisoft game launcher[\\/]games)[\\/]/i;
   if (!tracked && !library.test(file)) return null;
   return { pid: state.fgPid, name };
+}
+function hideNotch(game, fullscreen, config) {
+  return !!game || (fullscreen && config.hideInFullscreen && !config.topAlwaysOpen);
 }
 function frameSampler() {
   let header, chains = new Map();
@@ -54,4 +57,4 @@ function capture(spawn, resource, pid, sampler, warn) {
     setTimeout(() => proc.kill(), 600).unref();
   };
 }
-module.exports = { gameTarget, frameSampler, capture };
+module.exports = { detectGame, hideNotch, frameSampler, capture };

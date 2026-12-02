@@ -5,10 +5,12 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const gameMode = require("./game-mode");
+const gameSensorMonitor = require("./game-sensors");
 const spotify = require("./spotify-web");
 const notifications = require("./notifications");
 const calendar = require("./calendar");
 const icons = require("./icons");
+const dockPins = require("./dock-pins");
 const bridge = require("./claude-bridge");
 const lyrics = require("./lyrics");
 const weather = require("./weather");
@@ -32,7 +34,7 @@ const volumeHud = require("./volume-hud");
 const { readShelf } = require("./shelf-file");
 const fileActions = require("./file-actions");
 const { helperLifecycle } = require("./helper-lifecycle");
-const { audioTarget } = require("./audio-target");
+const { captureTarget, levelForwarder } = require("./audio-target");
 const { needsWelcome, finishWelcome } = require("./welcome");
 const { loadLinks, saveLinks } = require("./links");
 const phoneDrop = require("./phone-drop");
@@ -77,7 +79,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -114,16 +116,22 @@ const send = (ch, d) => { if (win && !win.isDestroyed() && !win.webContents.isDe
 function targetDisplay() {
   return screen.getAllDisplays().find(d => d.id === config.displayId) || screen.getPrimaryDisplay();
 }
-function placeWindow() {
+function placeWindow(force = false) {
   const { bounds } = targetDisplay();
-  const W = Math.round(BASE_W * scale()), H = Math.round(BASE_H * scale());
-  win.setBounds({ x: Math.round(bounds.x + (bounds.width - W) / 2), y: bounds.y, width: W, height: H });
-  win.webContents.setZoomFactor(scale());
+  const zoom = scale();
+  const W = Math.round(BASE_W * zoom), H = Math.round(BASE_H * zoom);
+  const next = { x: Math.round(bounds.x + (bounds.width - W) / 2), y: bounds.y, width: W, height: H };
+  const current = win.getBounds?.();
+  const changed = force || !current || Object.keys(next).some(key => next[key] !== current[key]);
+  if (changed) win.setBounds(next);
+  if (win.webContents.getZoomFactor?.() !== zoom) win.webContents.setZoomFactor(zoom);
   placeBottomPanel();
   if (notificationDrawer?.isVisible()) placeNotificationDrawer();
-  appliedShape = null; applyShape(); // a new size or zoom moves the notch's pixels
+  if (changed) appliedShape = null;
+  applyShape();
 }
 function createWindow() {
+  if (win && !win.isDestroyed()) return;
   win = new BrowserWindow({
     width: BASE_W, height: BASE_H,
     frame: false, transparent: true, resizable: false, movable: false,
@@ -138,7 +146,7 @@ function createWindow() {
   const notchPage = path.join(__dirname, "..", "renderer", "index.html");
   windowGuard.guard(win, notchPage);
   win.loadFile(notchPage);
-  win.once("ready-to-show", () => win.showInactive());
+  win.once("ready-to-show", applyVisibility);
   // Alt+F4 would destroy the notch while the app keeps running; only the tray's Quit closes it
   win.on("close", e => { if (!app.isQuitting) e.preventDefault(); });
 }
@@ -158,7 +166,13 @@ function applyShape() {
     if (!shaped) { shaped = true; win.setIgnoreMouseEvents(false); }
   } catch (e) { console.warn("shape", e.message); }
 }
-ipcMain.on("notchBox", (_, r) => { notchBox = r; applyShape(); });
+ipcMain.on("notchBox", (event, r) => {
+  if (event.sender !== win?.webContents) return;
+  const wasVisible = notchBox?.width > 0;
+  notchBox = r;
+  applyShape();
+  if (wasVisible !== (notchBox?.width > 0)) captureFor();
+});
 let notchIsOpen = false, notchOutsideSince = 0, notchWatch = null;
 function stopNotchWatch() {
   clearInterval(notchWatch);
@@ -271,13 +285,17 @@ function updateLyrics() {
   const d = lastMedia;
   lyricsNow.update(d?.active && config.lyrics && d.title && d.duration > 30 ? d : null);
 }
-let lastMediaLine = "", capturing = null;
-// the wave follows the player on show
-function captureFor(source) {
-  const name = audioTarget(source);
+let lastMediaLine = "", capturing = null, waveLevels;
+function wantedCapture() {
+  return captureTarget(lastMedia, !!(win && !win.isDestroyed() && win.isVisible() && notchBox?.width > 0));
+}
+function captureFor(child = helpers.current()) {
+  if (!child) return;
+  const name = wantedCapture();
   if (name === capturing) return;
   capturing = name;
-  helpers.current()?.stdin.write(`target ${name}\n`);
+  waveLevels?.reset();
+  child.stdin.write("target " + name + "\n");
 }
 function onMediaLine(l) {
   // a paused player or an empty session repeats itself, and each line can carry the whole cover
@@ -301,7 +319,7 @@ function onMediaLine(l) {
   const wasActive = lastMedia?.active;
   lastMedia = d;
   if (d.active !== wasActive || d.playing !== wasPlaying) sendBottomMedia();
-  captureFor(d.active ? d.source : "");
+  captureFor();
   const key = d.active ? `${d.title}|${d.artist}` : "";
   if (key !== lastTitle) { lastTitle = key; refreshSpotifyExtras(); }
   updateLyrics();
@@ -338,26 +356,18 @@ function startHelpers() {
   const helpers = spawn("powershell.exe", [...PS, path.join(__dirname, "helpers.ps1"), "-ParentPid", String(process.pid)], { windowsHide: true });
   helpers.stdin.on("error", e => console.warn("helpers", e.message)); // a write as it stops
   lastMediaLine = ""; capturing = null; // the page gets the current state from the new helper's first line
-  let latest = null, sent = null, timer = null;
+  const forward = waveLevels = levelForwarder(() => !!capturing && capturing === wantedCapture(), values => send("levels", values));
+  helpers.once("spawn", () => captureFor(helpers));
   lines(helpers.stdout, l => {
     if (l.startsWith("M ")) onMediaLine(l.slice(2));
     else if (l.startsWith("W ")) updateDockWindows(l.slice(2));
     else if (l.startsWith("S ")) onSystemLine(l.slice(2));
     else if (l.startsWith("H ")) onVolumeHudLine(l.slice(2));
     else if (l.startsWith("VOL ")) send("volume", Number(l.slice(4)));
-    else {
-      latest = l;
-      // Do not wake up the main process for paused playback or repeated levels.
-      if (timer === null && latest !== sent) timer = setTimeout(() => {
-        timer = null;
-        if (latest === sent) return;
-        sent = latest;
-        send("levels", latest.split(",").map(Number));
-      }, 33);
-    }
+    else forward.push(l);
   });
-  helpers.on("exit", () => clearTimeout(timer));
-  helpers.on("error", () => clearTimeout(timer));
+  helpers.on("exit", () => forward.reset());
+  helpers.on("error", () => forward.reset());
   return helpers;
 }
 const helpers = helperLifecycle(startHelpers);
@@ -367,8 +377,9 @@ function hidePanelsForFullscreen() {
 }
 function applyVisibility() {
   if (!win || win.isDestroyed()) return;
-  syncGameMode();
-  const hide = !config.topAlwaysOpen && hidePanelsForFullscreen();
+  const game = gameMode.detectGame(lastSystem, config);
+  syncGameMode(config.gameStrip ? game : null);
+  const hide = gameMode.hideNotch(game, fullscreen, config);
   if (hide && win.isVisible()) {
     win.hide();
     notchIsOpen = false;
@@ -379,6 +390,7 @@ function applyVisibility() {
     if (Date.now() >= drawerNotificationUntil) notificationDrawer?.hide();
   }
   else if (!hide && !win.isVisible()) { win.showInactive(); syncNotchWatch(); }
+  captureFor();
   syncBottomPanel();
 }
 
@@ -741,13 +753,21 @@ ipcMain.on("clearClips", () => { clipStore().clear(); sendClips(); });
 let appIndex = [], appIndexAt = 0, searchResults = new Map();
 function refreshApps() {
   appIndexAt = Date.now();
-  // Get-StartApps lists Store apps too; the shortcut scan covers us until it answers, or if it fails
-  execFile("powershell.exe", ["-NoProfile", "-Command", "Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress"], { windowsHide: true, timeout: 20000, maxBuffer: 4e6 }, (err, out) => {
-    if (err) return console.warn("Get-StartApps", err.message);
-    try { const apps = universalSearch.appsFromStartApps(JSON.parse(out)); if (apps.length) appIndex = apps; } catch (e) { console.warn("Get-StartApps", e.message); }
-  });
   const menu = ["Microsoft", "Windows", "Start Menu", "Programs"];
-  appIndex = universalSearch.scanStartMenu([path.join(process.env.ProgramData || "C:\\ProgramData", ...menu), path.join(app.getPath("appData"), ...menu)]);
+  const shortcuts = universalSearch.scanStartMenu([path.join(process.env.ProgramData || "C:\\ProgramData", ...menu), path.join(app.getPath("appData"), ...menu)]);
+  if (!appIndex.length) appIndex = shortcuts;
+  execFile("powershell.exe", ["-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress"], { windowsHide: true, timeout: 20000, maxBuffer: 4e6 }, (err, out) => {
+    if (err) return console.warn("Get-StartApps", err.message);
+    try {
+      const files = new Map(shortcuts.map(entry => [entry.name.toLowerCase(), entry]));
+      const apps = universalSearch.appsFromStartApps(JSON.parse(out));
+      for (const entry of apps) {
+        const key = entry.name.toLowerCase();
+        files.set(key, { ...files.get(key), ...entry });
+      }
+      if (files.size) appIndex = [...files.values()];
+    } catch (e) { console.warn("Get-StartApps", e.message); }
+  });
 }
 let fileIndex = [];
 async function refreshFiles() {
@@ -888,7 +908,7 @@ ipcMain.on("searchRun", (_, id) => {
 });
 // the notch only takes keys when its window has focus, and is click-through until the pointer is over it
 function openSearch() {
-  if (!win) return;
+  if (!win || gameMode.detectGame(lastSystem, config)) return;
   win.setIgnoreMouseEvents(false);
   win.show();
   win.focus();
@@ -1183,7 +1203,7 @@ function wallpaperThumb() {
   } catch { return ""; }
 }
 function sendTheme() {
-  if (win && !win.isDestroyed()) win.webContents.setZoomFactor(scale());
+  if (win && !win.isDestroyed() && win.webContents.getZoomFactor() !== scale()) win.webContents.setZoomFactor(scale());
   sendBottomAppearance(bottomPanel);
   sendBottomAppearance(bottomMenu);
   if (notificationDrawer?.isVisible()) sendDrawerData();
@@ -1512,13 +1532,13 @@ app.whenReady().then(() => {
   });
   // reload settings when the file is edited by hand
   fs.watchFile(configPath(), { interval: 2000 }, () => {
-    loadConfig(); buildMenu(); placeWindow(); applyVisibility(); sendDnd(); sendTheme(); applyBanners(); applyServices(); updateLyrics(); applySearchHotkey();
+    loadConfig(); refreshPinIcons(); buildMenu(); placeWindow(); applyVisibility(); sendDnd(); sendTheme(); applyBanners(); applyServices(); updateLyrics(); applySearchHotkey();
   });
   screen.on("display-added", () => { buildMenu(); placeWindow(); });
   screen.on("display-removed", () => { buildMenu(); placeWindow(); });
   // resolution, scale or primary monitor changed with nothing plugged in. Sizes here are
   // already device-independent, so the zoom stays the size setting and isn't scaled again
-  screen.on("display-metrics-changed", () => { buildMenu(); placeWindow(); });
+  screen.on("display-metrics-changed", () => { buildMenu(); placeWindow(true); });
   globalShortcut.register("Control+Alt+N", () => send("toggle"));
   globalShortcut.register("Control+Alt+M", nextScreen);
   applySearchHotkey();
@@ -1527,7 +1547,7 @@ app.whenReady().then(() => {
   setInterval(() => refreshFiles().catch(e => console.warn("files", e.message)), 600000);
 });
 app.on("window-all-closed", e => e.preventDefault());
-app.on("before-quit", () => { app.isQuitting = true; syncNativeTaskbar(); });
+app.on("before-quit", () => { app.isQuitting = true; stopGameMode(); syncNativeTaskbar(); syncDockWorkArea(); });
 app.on("will-quit", () => {
   phoneDrop.stop();
   btConnect.stop();
@@ -1642,7 +1662,7 @@ function syncNativeTaskbar() {
   }
   if (nativeTaskbarHelper) return;
   const helper = spawn("powershell.exe", [...PS, path.join(__dirname, "native-taskbar.ps1"), String(process.pid)], {
-    windowsHide: true, stdio: ["pipe", "ignore", "ignore"],
+    windowsHide: true, stdio: ["pipe", "ignore", "inherit"],
   });
   nativeTaskbarHelper = helper;
   helper.stdin.on("error", () => {});
@@ -1652,8 +1672,33 @@ function syncNativeTaskbar() {
     if (helper.stdin.writableEnded && helper.exitCode === 0 && shouldHideNativeTaskbar()) syncNativeTaskbar();
   });
 }
+let dockWorkAreaHelper;
+function shouldReserveDockSpace() {
+  return process.platform === "win32" && !app.isQuitting && config.bottomPanel && !bottomAutoHides() &&
+    bottomReady && bottomPanel && !bottomPanel.isDestroyed();
+}
+function syncDockWorkArea() {
+  if (!shouldReserveDockSpace()) {
+    if (dockWorkAreaHelper && !dockWorkAreaHelper.stdin.writableEnded) dockWorkAreaHelper.stdin.end();
+    return;
+  }
+  if (dockWorkAreaHelper) return;
+  const handle = bottomPanel.getNativeWindowHandle();
+  const hwnd = handle.length === 8 ? handle.readBigUInt64LE().toString() : String(handle.readUInt32LE());
+  const helper = spawn("powershell.exe", [...PS, path.join(__dirname, "dock-work-area.ps1"), String(process.pid), hwnd], {
+    windowsHide: true, stdio: ["pipe", "ignore", "inherit"],
+  });
+  dockWorkAreaHelper = helper;
+  helper.stdin.on("error", () => {});
+  helper.once("error", error => console.warn("dock-work-area", error.message));
+  helper.once("close", () => {
+    dockWorkAreaHelper = null;
+    if (helper.stdin.writableEnded && helper.exitCode === 0 && shouldReserveDockSpace()) syncDockWorkArea();
+  });
+}
 function syncBottomPanel() {
   syncNativeTaskbar();
+  syncDockWorkArea();
   if (!config.bottomPanel || (!config.bottomAlwaysOpen && hidePanelsForFullscreen())) {
     bottomMenu?.close();
     if (bottomPanel?.isVisible()) bottomPanel.hide();
@@ -1676,25 +1721,18 @@ function syncBottomPanel() {
   bottomPanel.webContents.on("did-finish-load", () => {
     sendBottomAppearance(bottomPanel);
     sendBottomMedia();
-    if (dockWindows) bottomPanel.webContents.send("bottom-windows", dockWindows);
+    sendDockWindows();
+    refreshPinIcons();
   });
   bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); });
   bottomPanel.loadFile(page);
-}
-function dismissStartMenu(popup) {
-  if (!popup || popup.isDestroyed() || popup.startClosing) return;
-  popup.startClosing = true;
-  if (!popup.isVisible() || config.motion === "off") { popup.close(); return; }
-  popup.setIgnoreMouseEvents(true);
-  popup.webContents.send("bottom-menu-closing");
-  setTimeout(() => { if (!popup.isDestroyed()) popup.close(); }, 170).unref();
 }
 function openBottomMenu(view, anchor, target = null) {
   bottomMenu?.close();
   const panel = bottomPanel.getBounds();
   const work = targetDisplay().workArea;
-  const width = Math.min(view === "start" ? 420 : view === "application" ? 248 : view === "context" ? 266 : 320, work.width);
-  const height = view === "start" ? Math.min(430, Math.max(1, panel.y - work.y - 8)) : view === "application" ? 125 : view === "tray" ? 146 : view === "audio" ? 268 : 292;
+  const width = Math.min(view === "application" ? 248 : view === "context" ? 266 : 320, work.width);
+  const height = view === "application" ? (target?.pinKey ? 155 : 125) : view === "tray" ? 146 : view === "audio" ? 268 : 292;
   const cursor = screen.getCursorScreenPoint();
   const left = Number.isFinite(anchor) ? panel.x + Math.min(panel.width, Math.max(0, anchor)) - width / 2 : cursor.x - 20;
   const x = Math.round(Math.max(work.x, Math.min(left, work.x + work.width - width)));
@@ -1705,7 +1743,6 @@ function openBottomMenu(view, anchor, target = null) {
     webPreferences: { preload: path.join(__dirname, "bottom-preload.js"), sandbox: true },
   });
   bottomMenu = popup;
-  popup.bottomView = view;
   windowMenuTarget = target;
   listedAudioDevices = new Set();
   backgroundApps = new Map();
@@ -1714,7 +1751,7 @@ function openBottomMenu(view, anchor, target = null) {
   popup.setAlwaysOnTop(true, "floating");
   popup.webContents.on("did-finish-load", () => sendBottomAppearance(popup));
   popup.once("ready-to-show", () => popup.show());
-  popup.on("blur", () => view === "start" ? dismissStartMenu(popup) : popup.close());
+  popup.on("blur", () => popup.close());
   popup.on("closed", () => {
     if (bottomMenu !== popup) return;
     bottomMenu = null;
@@ -1726,7 +1763,7 @@ function openBottomMenu(view, anchor, target = null) {
       placeBottomPanel();
     }
   });
-  popup.loadFile(page, { query: { view, ...(target && { title: target.title.slice(0, 150) }) } });
+  popup.loadFile(page, { query: { view, ...(target && { title: target.title.slice(0, 150), pinned: String(!!target.pinKey), running: String(!!target.handle) }) } });
 }
 
 ipcMain.handle("bottom-panel", async (event, action, id) => {
@@ -1760,10 +1797,19 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     if (await runScript("bottom-panel.ps1", ["activate", String(entry.id)])) return true;
     return (await shell.openPath(entry.path)) === "";
   }
+  if (fromMenu && action === "unpin") {
+    const key = windowMenuTarget?.pinKey;
+    if (!key || !config.dockPins.some(pin => pin.key === key)) return false;
+    config.dockPins = config.dockPins.filter(pin => pin.key !== key);
+    saveConfig();
+    sendDockWindows();
+    bottomMenu.close();
+    return true;
+  }
   if (fromMenu && (action === "window-close" || action === "window-focus")) {
     const popup = bottomMenu;
     const target = windowMenuTarget;
-    if (!target) return false;
+    if (!target?.handle) return false;
     const args = [action === "window-close" ? "close" : "activate", String(target.id), target.handle];
     const done = await runScript("bottom-panel.ps1", args);
     if (done && bottomMenu === popup) popup.close();
@@ -1775,33 +1821,12 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     if (bounds.height !== id) bottomMenu.setBounds({ ...bounds, height: id, y: bounds.y + bounds.height - id });
     return true;
   }
-  if (fromMenu && bottomMenu.bottomView === "start") {
-    const popup = bottomMenu;
-    if (popup.startClosing) return false;
-    if (action === "start-list") {
-      const order = new Intl.Collator("tr-TR");
-      return appIndex.map((entry, index) => [String(index), entry])
-        .sort((a, b) => order.compare(a[1].name, b[1].name))
-        .map(([key, entry]) => {
-          (popup.startEntries ??= new Map()).set(key, entry);
-          return { key, name: entry.name };
-        });
-    }
-    if (action === "start-launch") {
-      const entry = popup.startEntries?.get(id);
-      if (!entry) return false;
-      dismissStartMenu(popup);
-      launchIndexedApp(entry);
-      return true;
-    }
-    if (!["close-menu", "files", "settings"].includes(action)) return false;
-    dismissStartMenu(popup);
-  } else if (fromMenu) bottomMenu.close();
+  if (fromMenu) bottomMenu.close();
   switch (action) {
     case "audio": openBottomMenu("audio", id); return true;
     case "context-menu": openBottomMenu("context"); return true;
     case "window-menu": {
-      const target = dockWindows?.find(item => item.id === id?.id && /^\d+$/.test(item.handle));
+      const target = dockEntries().find(item => id?.pinKey ? item.pinKey === id.pinKey : item.id === id?.id && item.handle === id.handle);
       if (!target || fromMenu) return false;
       openBottomMenu("application", id.anchor, target);
       return true;
@@ -1819,11 +1844,38 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       syncBottomPanel();
       buildMenu();
       return true;
+    case "pin-files": {
+      if (fromMenu || !Array.isArray(id)) return false;
+      const pins = new Map(config.dockPins.map(pin => [pin.key, pin]));
+      const count = pins.size;
+      for (const file of id.slice(0, 32)) {
+        const pin = dockPins.makePin(file, file => shell.readShortcutLink(file));
+        if (pin && pins.size < 32 && !pins.has(pin.key)) pins.set(pin.key, pin);
+      }
+      if (pins.size === count) return false;
+      config.dockPins = [...pins.values()];
+      saveConfig();
+      sendDockWindows();
+      refreshPinIcons();
+      return true;
+    }
+    case "launch-pin": {
+      if (fromMenu) return false;
+      const pin = config.dockPins.find(pin => pin.key === id);
+      if (!pin) return false;
+      const item = dockEntries().find(entry => entry.pinKey === id);
+      if (item?.handle) {
+        const focused = await runScript("bottom-panel.ps1", ["activate", String(item.id), item.handle]);
+        return focused === true;
+      }
+      if (pin.link && await shell.openPath(pin.link) === "") return true;
+      return !!pin.target && await shell.openPath(pin.target) === "";
+    }
     case "list": {
-      if (dockWindows) return dockWindows;
+      if (dockWindows) return dockEntries();
       const rows = await runScript("bottom-panel.ps1", ["list"]);
       if (!dockWindows && rows) await updateDockWindows(JSON.stringify(rows));
-      return dockWindows;
+      return dockEntries();
     }
     case "measure":
       if (Number.isInteger(id) && id > 0 && id <= 3000 && dockWidth !== id) {
@@ -1866,9 +1918,6 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       if (bottomExpanded !== id) { bottomExpanded = id; placeBottomPanel(); }
       return true;
     case "start":
-      if (bottomMenu?.bottomView === "start") dismissStartMenu(bottomMenu);
-      else openBottomMenu("start", id);
-      return true;
     case "taskview":
     case "desktop":
     case "widgets":
@@ -1896,6 +1945,24 @@ function sendBottomMedia() {
     bottomPanel.webContents.send("bottom-media", { active: !!lastMedia?.active, playing: !!lastMedia?.playing });
   }
 }
+const pinIcons = new Map();
+function dockEntries() {
+  return dockPins.combine(config.dockPins, dockWindows || [], pinIcons);
+}
+function sendDockWindows() {
+  if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", dockEntries());
+}
+function refreshPinIcons() {
+  const keys = new Set(config.dockPins.map(pin => pin.key));
+  for (const key of pinIcons.keys()) if (!keys.has(key)) pinIcons.delete(key);
+  for (const pin of config.dockPins) {
+    if (pinIcons.has(pin.key)) continue;
+    pinIcons.set(pin.key, "");
+    icons.forExecutable(pin.target || pin.link).then(icon => {
+      if (icon && pinIcons.has(pin.key)) { pinIcons.set(pin.key, icon); sendDockWindows(); }
+    }).catch(() => {});
+  }
+}
 let dockUpdate = 0;
 async function decorateWindows(list) {
   if (!Array.isArray(list)) return [];
@@ -1911,7 +1978,7 @@ async function decorateWindows(list) {
     icons.set(key, promise);
     promise.then(icon => { if (!icon && icons.get(key) === promise) icons.delete(key); });
   }
-  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, icon: await icons.get(keyFor(item)) || "" })));
+  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, path: item.path, icon: await icons.get(keyFor(item)) || "" })));
 }
 async function updateDockWindows(line) {
   let list;
@@ -1921,9 +1988,9 @@ async function updateDockWindows(line) {
   const existingIcons = new Map(dockWindows?.map(item => [item.id + ":" + item.handle, item.icon]));
   const publish = entries => {
     dockWindows = entries;
-    if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", entries);
+    sendDockWindows();
   };
-  publish(list.map(({ id, title, handle }) => ({ id, title, handle, icon: existingIcons.get(id + ":" + handle) || "" })));
+  publish(list.map(({ id, title, handle, path }) => ({ id, title, handle, path, icon: existingIcons.get(id + ":" + handle) || "" })));
   if (!list.length) return;
   try {
     const entries = await decorateWindows(list);
@@ -2051,7 +2118,7 @@ let activeGame = null, gameWindow = null, gameTimer, stopFrames, gameSensors;
 function stopGameMode() {
   activeGame = null;
   clearInterval(gameTimer);
-  gameSensors?.abort();
+  gameSensors?.stop();
   gameSensors = null;
   stopFrames?.();
   stopFrames = null;
@@ -2061,8 +2128,7 @@ function stopGameMode() {
 function gameStripY(display) {
   return display.bounds.y + (config.topAlwaysOpen ? Math.max(0, display.bounds.height - 100) : 0);
 }
-function syncGameMode() {
-  const next = gameMode.gameTarget(lastSystem, config);
+function syncGameMode(next) {
   if (next?.pid === activeGame?.pid) {
     if (gameWindow && !gameWindow.isDestroyed()) {
       const bounds = gameWindow.getBounds();
@@ -2074,7 +2140,9 @@ function syncGameMode() {
   stopGameMode();
   if (!next) return;
   activeGame = next;
-  const sensorController = gameSensors = new AbortController();
+  const sensors = gameSensors = gameSensorMonitor.start({
+    spawn, script: path.join(__dirname, "game-sensors.ps1"), warn: message => console.warn("Oyun sensörleri", message),
+  });
   let display = targetDisplay();
   if (Array.isArray(lastSystem.fgCenter) && lastSystem.fgCenter.length === 2) {
     const [x, y] = lastSystem.fgCenter;
@@ -2103,22 +2171,17 @@ function syncGameMode() {
     idle: sum.idle + core.times.idle,
     total: sum.total + Object.values(core.times).reduce((a, b) => a + b, 0),
   }), { idle: 0, total: 0 });
-  let previous = cpu(), temps = null, sensorAt = 0, sensorPending = false;
-  gameTimer = setInterval(async () => {
+  let previous = cpu();
+  gameTimer = setInterval(() => {
     if (gameWindow !== overlay || overlay.isDestroyed()) return;
     const current = cpu();
     const delta = current.total - previous.total;
+    const temps = sensors.sample();
     overlay.webContents.send("game-strip", {
       fps: sampler.take(), cpu: delta > 0 ? Math.round(100 * (1 - (current.idle - previous.idle) / delta)) : null,
       cpuTemp: temps?.cpu, gpuTemp: temps?.gpu, gpuLoad: temps?.gpuLoad, ram: Math.round(100 * (1 - os.freemem() / os.totalmem())),
     });
     previous = current;
-    if (!sensorPending && Date.now() - sensorAt >= 5000) {
-      sensorAt = Date.now();
-      sensorPending = true;
-      temps = await runScript("game-sensors.ps1", [], sensorController.signal);
-      sensorPending = false;
-    }
   }, 1000);
 }
 

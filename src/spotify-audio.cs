@@ -9,8 +9,13 @@ using System.Threading;
 public static class SpotifyAudio
 {
     const int Bands = 24, N = 1024, Rate = 44100;
-    // process name to capture; empty captures nothing. Spotify until told otherwise
-    static volatile string target = "Spotify";
+    // Wait for a playing, visible player before opening loopback.
+    static volatile string target = "";
+    static readonly AutoResetEvent TargetChanged = new AutoResetEvent(false);
+    static readonly double[] Hann = BuildHann();
+    static readonly int[] BinEdges = BuildBins();
+    static readonly string Flat = string.Join(",", new int[Bands]);
+    static string flatFor;
 
     [MTAThread]
     public static void Main()
@@ -23,7 +28,12 @@ public static class SpotifyAudio
             while ((line = Console.In.ReadLine()) != null)
             {
                 var parts = line.Trim().Split(' ');
-                if (parts[0] == "target") { target = parts.Length == 2 ? parts[1] : ""; continue; }
+                if (parts[0] == "target")
+                {
+                    string next = parts.Length == 2 ? parts[1] : "";
+                    if (target != next) { target = next; TargetChanged.Set(); }
+                    continue;
+                }
                 float d;
                 if (parts.Length == 2 && parts[0] == "vol" && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d))
                 {
@@ -37,32 +47,38 @@ public static class SpotifyAudio
         while (true)
         {
             string name = target;
-            int pid = FindProcess(name);
-            // nothing to capture: one flat line, so the old player's wave doesn't stay up
-            if (pid == 0)
+            if (name.Length == 0)
             {
-                if (name != flatFor) { flatFor = name; WriteLevels(new int[Bands]); }
-                WaitForTarget(name, 1000);
+                WriteFlat(name);
+                WaitForTarget(name, Timeout.Infinite);
                 continue;
             }
-            flatFor = null;
-            try { Capture(pid, name); } catch (Exception e) { Console.Error.WriteLine(e.Message); }
-            WriteLevels(new int[Bands]);
+            int pid = FindProcess(name);
+            if (pid != 0)
+            {
+                try { Capture(pid, name); } catch (Exception e) { Console.Error.WriteLine(e.Message); }
+            }
+            WriteFlat(name);
             WaitForTarget(name, 1000);
         }
     }
 
-    static string flatFor = null;
+    static void WriteFlat(string name)
+    {
+        if (flatFor == name) return;
+        flatFor = name;
+        lock (Console.Out) { Console.Out.WriteLine(Flat); Console.Out.Flush(); }
+    }
 
     static void WriteLevels(int[] levels)
     {
+        flatFor = null;
         lock (Console.Out) { Console.Out.WriteLine(string.Join(",", levels)); Console.Out.Flush(); }
     }
 
-    // sleeps, but no longer than it takes the player to change
     static void WaitForTarget(string name, int ms)
     {
-        for (int waited = 0; waited < ms && target == name; waited += 50) Thread.Sleep(50);
+        if (target == name) TargetChanged.WaitOne(ms);
     }
 
     // the oldest process of that name is the root; its children come with the process tree flag
@@ -93,7 +109,11 @@ public static class SpotifyAudio
 
         var ring = new float[N];
         int ringPos = 0;
-        bool gotAudio = false;
+        var re = new double[N];
+        var im = new double[N];
+        var bands = new int[Bands];
+        bool gotSignal = false, hasSignal = false;
+        long lastSignal = 0, lastFrame = 0;
         var proc = Process.GetProcessById(pid);
         var sw = Stopwatch.StartNew();
         while (!proc.HasExited && target == name)
@@ -113,21 +133,28 @@ public static class SpotifyAudio
                         short l = Marshal.ReadInt16(data, i * 4), r = Marshal.ReadInt16(data, i * 4 + 2);
                         v = (l + r) / 65536f;
                     }
+                    if (v != 0) gotSignal = true;
                     ring[ringPos] = v; ringPos = (ringPos + 1) % N;
                 }
                 capture.ReleaseBuffer(frames);
-                gotAudio = true;
                 capture.GetNextPacketSize(out packet);
             }
-            if (sw.ElapsedMilliseconds >= 33)
+            long now = sw.ElapsedMilliseconds;
+            if (gotSignal) { lastSignal = now; hasSignal = true; }
+            if (hasSignal && now - lastSignal >= 120)
             {
-                sw.Restart();
-                // no packets while Spotify is paused: let the levels fall to zero
-                if (!gotAudio) Array.Clear(ring, 0, N);
-                gotAudio = false;
-                WriteLevels(Spectrum(ring, ringPos));
+                Array.Clear(ring, 0, N);
+                hasSignal = false;
+                WriteFlat(name);
             }
-            Thread.Sleep(10);
+            if (gotSignal && now - lastFrame >= 33)
+            {
+                lastFrame = now;
+                gotSignal = false;
+                Spectrum(ring, ringPos, re, im, bands);
+                WriteLevels(bands);
+            }
+            WaitForTarget(name, hasSignal ? 10 : 30);
         }
         }
         finally
@@ -139,24 +166,35 @@ public static class SpotifyAudio
         }
     }
 
-    static int[] Spectrum(float[] ring, int pos)
+    static double[] BuildHann()
     {
-        var re = new double[N]; var im = new double[N];
-        for (int i = 0; i < N; i++)
-            re[i] = ring[(pos + i) % N] * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (N - 1)));
+        var values = new double[N];
+        for (int i = 0; i < N; i++) values[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (N - 1));
+        return values;
+    }
+
+    static int[] BuildBins()
+    {
+        var edges = new int[Bands + 1];
+        const double lo = 40, hi = 16000;
+        for (int b = 0; b <= Bands; b++)
+            edges[b] = Math.Max(1, (int)(lo * Math.Pow(hi / lo, (double)b / Bands) * N / Rate));
+        return edges;
+    }
+
+    static void Spectrum(float[] ring, int pos, double[] re, double[] im, int[] levels)
+    {
+        Array.Clear(im, 0, N);
+        for (int i = 0; i < N; i++) re[i] = ring[(pos + i) % N] * Hann[i];
         Fft(re, im);
-        var outp = new int[Bands];
-        double lo = 40, hi = 16000;
         for (int b = 0; b < Bands; b++)
         {
-            double f0 = lo * Math.Pow(hi / lo, (double)b / Bands), f1 = lo * Math.Pow(hi / lo, (double)(b + 1) / Bands);
-            int k0 = Math.Max(1, (int)(f0 * N / Rate)), k1 = Math.Max(k0 + 1, (int)(f1 * N / Rate));
+            int k0 = BinEdges[b], stop = Math.Min(N / 2, Math.Max(k0 + 1, BinEdges[b + 1]));
             double m = 0;
-            for (int k = k0; k < k1 && k < N / 2; k++) m = Math.Max(m, Math.Sqrt(re[k] * re[k] + im[k] * im[k]));
-            double db = 20 * Math.Log10(m / (N / 4) + 1e-9);   // ~ -90..0
-            outp[b] = (int)Math.Max(0, Math.Min(255, (db + 70) / 60 * 255));
+            for (int k = k0; k < stop; k++) m = Math.Max(m, re[k] * re[k] + im[k] * im[k]);
+            double db = 20 * Math.Log10(Math.Sqrt(m) / (N / 4) + 1e-9);
+            levels[b] = (int)Math.Max(0, Math.Min(255, (db + 70) / 60 * 255));
         }
-        return outp;
     }
 
     static void Fft(double[] re, double[] im)

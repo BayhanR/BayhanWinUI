@@ -3,7 +3,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
-const { audioTarget } = require("../src/audio-target");
+const { audioTarget, captureTarget, levelForwarder } = require("../src/audio-target");
 
 test("known players map to their process", () => {
   assert.strictEqual(audioTarget("Spotify.exe"), "Spotify");
@@ -46,4 +46,40 @@ test("a target with no process gives one flat line, and switching gives another"
     await until(settled + 1);
     assert.strictEqual(flats(), settled + 1, `no flat line after switching: ${err}`);
   } finally { p.kill(); }
+});
+
+test("capture only follows a visible, playing source", () => {
+  const media = { source: "MSEdge", active: true, playing: true };
+  assert.equal(captureTarget(media, true), "msedge");
+  assert.equal(captureTarget(media, false), "");
+  assert.equal(captureTarget({ ...media, playing: false }, true), "");
+  assert.equal(captureTarget({ ...media, active: false }, true), "");
+});
+
+test("levels drop across hide and pause, and the same frame can return on resume", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let enabled = true;
+  const delivered = [];
+  const stream = levelForwarder(() => enabled, values => delivered.push(values));
+  const frame = Array(24).fill(10).join(",");
+  stream.push(frame);
+  enabled = false;
+  t.mock.timers.tick(40);
+  assert.equal(delivered.length, 0);
+  stream.push(frame);
+  stream.reset();
+  enabled = true;
+  stream.push("not a sample");
+  t.mock.timers.tick(40);
+  assert.equal(delivered.length, 0);
+  stream.push(frame);
+  t.mock.timers.tick(40);
+  assert.deepEqual(delivered, [Array(24).fill(10)]);
+  stream.push(frame);
+  t.mock.timers.tick(40);
+  assert.equal(delivered.length, 1);
+  stream.reset();
+  stream.push(frame);
+  t.mock.timers.tick(40);
+  assert.equal(delivered.length, 2);
 });

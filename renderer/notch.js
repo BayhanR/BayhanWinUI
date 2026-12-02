@@ -396,6 +396,7 @@ window.bridge.onSpotifyExtras(d => { extras = d; render(); });
 let lastSongKey = null, mediaGraceUntil = 0;
 window.bridge.onMedia(d => {
   const hadTrack = !!track;
+  if (!d.playing || track?.source !== d.source) clearWave();
   track = d.active ? { ...d, at: Date.now() } : null;
   const songKey = track?.title ? JSON.stringify([track.title, track.artist]) : null;
   const changed = songKey && lastSongKey && songKey !== lastSongKey;
@@ -1026,7 +1027,14 @@ render();
 // ---- wave from Spotify's own audio: 24 frequency bands from spotify-audio.ps1 ----
 const bars = new Array(24).fill(0);
 let levels = null, loudAt = 0; // loudAt: when the audio last moved, so a silent "playing" player shows no bars
-window.bridge.onLevels(l => { levels = l; if (l.some(v => v > 8)) loudAt = Date.now(); wakeWave(); });
+function clearWave() { levels = null; loudAt = 0; }
+window.bridge.onLevels(l => {
+  if (!rendererVisible() || !track?.playing) return;
+  levels = l;
+  if (l.some(v => v > 8)) loudAt = Date.now();
+  wakeWave();
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) clearWave(); });
 
 function drawWave(cv, n, gap, accent) {
   const x = cv.getContext("2d"), w = cv.width, h = cv.height, bw = (w - gap * (n - 1)) / n;
@@ -1075,7 +1083,7 @@ function frame(now) {
 }
 wakeWave();
 
-new MutationObserver(wakeWave).observe(notch, { attributes: true, attributeFilter: ["class"] }); // open / closed / hidden
+new MutationObserver(() => { if (rendererVisible()) wakeWave(); else clearWave(); }).observe(notch, { attributes: true, attributeFilter: ["class"] }); // open / closed / hidden
 
 // ---- right-side shortcuts and device activity ----
 const shortcutPages = [
@@ -1507,6 +1515,7 @@ window.bridge.onDownloadDone(d => toast({ id: d.id, app: "İndirilenler", svg: N
 window.bridge.onScreenshot(d => toast({ id: d.id, app: "Ekran görüntüsü", svg: NOTE_ICONS.image, color: "#30d158", title: d.name, body: "Rafa eklendi. Sürükleyip çıkarabilir veya klasörde göstermek için tıklayabilirsin." }));
 
 // ---- look ----
+let shapeFrame = 0;
 window.bridge.onTheme(t => {
   const wasPinnedOpen = theme.topAlwaysOpen;
   theme = t;
@@ -1521,7 +1530,15 @@ window.bridge.onTheme(t => {
   if (t.studio) {
     const root = document.documentElement;
     for (const [k, v] of Object.entries(t.studio.tokens)) root.style.setProperty(`--${k}`, v);
-    notch.dataset.shape = t.studio.pillShape;
+    if (notch.dataset.shape !== t.studio.pillShape) {
+      window.BlackHole.cancel(notch);
+      notch.classList.add("shape-changing");
+      notch.dataset.shape = t.studio.pillShape;
+      cancelAnimationFrame(shapeFrame);
+      shapeFrame = requestAnimationFrame(() => {
+        shapeFrame = requestAnimationFrame(() => notch.classList.remove("shape-changing"));
+      });
+    }
     root.dataset.motion = t.studio.motion;
   }
   if (t.accent !== "album") setAccent(t.accent);

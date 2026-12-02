@@ -1,14 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { gameTarget, frameSampler } = require("../src/game-mode");
+const { detectGame, hideNotch, frameSampler } = require("../src/game-mode");
 const config = { gameStrip: true, gameExecutables: "gta5.exe; firefox.exe" };
 test("game telemetry targets the foreground game and excludes browsers", () => {
   const target = { fullscreen: true, fgPid: 123, app: "GTA5", fgPath: "" };
-  assert.deepEqual(gameTarget(target, config), { pid: 123, name: "GTA5" });
-  assert.equal(gameTarget({ ...target, fullscreen: false }, config), null);
-  assert.equal(gameTarget({ ...target, app: "firefox" }, config), null);
-  assert.equal(gameTarget({ ...target, app: "unlisted" }, config), null);
-  assert.equal(gameTarget({ ...target, app: "steamgame", fgPath: "D:\\Steam\\steamapps\\common\\Game\\run.exe" }, config)?.pid, 123);
+  assert.deepEqual(detectGame(target, config), { pid: 123, name: "GTA5" });
+  assert.equal(detectGame({ ...target, fullscreen: false }, config), null);
+  assert.equal(detectGame({ ...target, app: "firefox" }, config), null);
+  assert.equal(detectGame({ ...target, app: "unlisted" }, config), null);
+  assert.equal(detectGame({ ...target, app: "steamgame", fgPath: "D:\\Steam\\steamapps\\common\\Game\\run.exe" }, config)?.pid, 123);
 });
 test("FPS uses the dominant swap chain and blanks an empty interval", () => {
   const sample = frameSampler();
@@ -18,4 +18,13 @@ test("FPS uses the dominant swap chain and blanks an empty interval", () => {
   sample.line("main,16.67");
   assert.equal(sample.take(), 60);
   assert.equal(sample.take(), null);
+});
+
+test("a foreground game hides the pinned notch even with the FPS strip disabled", () => {
+  const prefs = { ...config, gameStrip: false, topAlwaysOpen: true, hideInFullscreen: true };
+  const game = detectGame({ gameFullscreen: true, fgPid: 123, app: "GTA5" }, prefs);
+  assert.equal(hideNotch(game, true, prefs), true);
+  assert.equal(hideNotch(null, false, prefs), false);
+  assert.equal(hideNotch(null, true, prefs), false);
+  assert.equal(hideNotch(null, true, { ...prefs, topAlwaysOpen: false }), true);
 });

@@ -1,7 +1,7 @@
 ﻿param([ValidateSet('list','activate','close','start','taskview','widgets','notifications','quick','desktop')][string]$Action, [int]$WindowProcessId = 0, [long]$ExpectedHandle = 0)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-$windowsKey = @{ taskview = 0x09; widgets = 0x57; notifications = 0x4E; quick = 0x41; desktop = 0x44 }
+$windowsKey = @{ start = 0x5B; taskview = 0x09; widgets = 0x57; notifications = 0x4E; quick = 0x41; desktop = 0x44 }
 if ($windowsKey.ContainsKey($Action)) {
     if ($Action -eq 'widgets' -and [Environment]::OSVersion.Version.Build -lt 22000) { 'false'; exit }
     if ($Action -eq 'notifications' -and [Environment]::OSVersion.Version.Build -lt 22000) { $Action = 'quick' }
@@ -12,8 +12,10 @@ public static class BayhanWindowsShortcut {
     private static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
     public static void Press(byte key) {
         keybd_event(0x5B, 0, 0, System.UIntPtr.Zero);
-        keybd_event(key, 0, 0, System.UIntPtr.Zero);
-        keybd_event(key, 0, 2, System.UIntPtr.Zero);
+        if (key != 0x5B) {
+            keybd_event(key, 0, 0, System.UIntPtr.Zero);
+            keybd_event(key, 0, 2, System.UIntPtr.Zero);
+        }
         keybd_event(0x5B, 0, 2, System.UIntPtr.Zero);
     }
 }
@@ -24,10 +26,6 @@ public static class BayhanWindowsShortcut {
 }
 switch ($Action) {
     'list' { & (Join-Path $PSScriptRoot 'open-windows.ps1') }
-    'start' {
-        (New-Object -ComObject WScript.Shell).SendKeys('^{ESC}')
-        'true'
-    }
     { $_ -in 'close','activate' -and $ExpectedHandle -ne 0 } {
         if ($ExpectedHandle -eq 0 -or $WindowProcessId -le 0) { 'false'; return }
         Add-Type @"
