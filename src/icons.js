@@ -123,4 +123,25 @@ async function forExecutable(file) {
   } catch { return null; }
 }
 
-module.exports = { forNotification, forSpotify, forExecutable };
+// Files: a picture of what is inside for images, videos and PDFs (Windows makes the thumbnail),
+// the file type's icon for everything else. { icon, thumb } so pages can draw thumbnails cropped.
+const PREVIEW = /\.(jpe?g|png|gif|webp|bmp|tiff?|heic|avif|ico|mp4|mkv|mov|avi|webm|wmv|pdf)$/i;
+const fileCache = new Map();
+function forFile(file) {
+  if (typeof file !== "string" || !file) return Promise.resolve({ icon: "", thumb: false });
+  if (!fileCache.has(file)) {
+    if (fileCache.size >= 300) fileCache.delete(fileCache.keys().next().value);
+    fileCache.set(file, (async () => {
+      if (PREVIEW.test(file)) {
+        try {
+          const image = await nativeImage.createThumbnailFromPath(file, { width: 96, height: 96 });
+          if (!image.isEmpty()) return { icon: image.toDataURL(), thumb: true };
+        } catch {}
+      }
+      return { icon: await forExecutable(file) || "", thumb: false };
+    })());
+  }
+  return fileCache.get(file);
+}
+
+module.exports = { forNotification, forSpotify, forExecutable, forFile, PREVIEW };

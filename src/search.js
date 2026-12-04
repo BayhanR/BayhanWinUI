@@ -126,4 +126,13 @@ const TOOLS = [
   ["aiPanel", "Yapay zekâ", ["AI coding", "claude", "codex", "agent"]], ["devPanel", "Geliştirici", ["Dev", "git", "ports", "snippets", "jwt", "json", "decode"]],
 ].map(([panel, title, keywords]) => ({ id: "tool:" + panel, title, sub: "BayhanWinUİ aracı", keywords, panel }));
 
-module.exports = { scanFiles, withFiles, score, rank, appsFromLinks, appsFromStartApps, scanStartMenu, COMMANDS, TOOLS };
+// typing one of these (or its start) lists the newest pictures instead of matching names
+const PICTURE_WORDS = ["resim", "resimler", "fotoğraf", "fotoğraflar", "foto", "görsel", "görseller", "ekran görüntüsü",
+  "image", "images", "picture", "pictures", "photo", "photos", "screenshot", "png", "jpg", "jpeg"];
+function wantsPictures(query) {
+  const q = String(query).trim().toLocaleLowerCase("tr-TR");
+  return q.length >= 3 && PICTURE_WORDS.some(word => word.startsWith(q));
+}
+const PICTURE = /\.(jpe?g|png|gif|webp|bmp|heic|avif)$/i;
+
+module.exports = { scanFiles, withFiles, score, rank, appsFromLinks, appsFromStartApps, scanStartMenu, wantsPictures, PICTURE, COMMANDS, TOOLS };

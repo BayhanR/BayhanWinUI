@@ -1,0 +1,344 @@
+const api = window.bottomBar;
+const $ = id => document.getElementById(id);
+const query = $("query");
+const views = { home: $("home"), all: $("all"), results: $("results") };
+const pinDragType = "application/x-bayhan-start-pin";
+let data = { apps: [], pins: [], recent: [], user: { name: "", initial: "" } };
+let apps = new Map();
+const icons = new Map();
+const iconWaiters = new Map();
+
+function show(view) {
+  for (const [name, section] of Object.entries(views)) section.hidden = name !== view;
+  closeFloats();
+}
+
+// ---- icons: fetched for what is drawn, a batch at a time ----
+let iconQueue = new Set(), iconTimer = 0;
+function requestIcon(id, img) {
+  if (icons.has(id)) { if (icons.get(id)) img(icons.get(id)); return; }
+  if (!iconWaiters.has(id)) iconWaiters.set(id, []);
+  iconWaiters.get(id).push(img);
+  iconQueue.add(id);
+  clearTimeout(iconTimer);
+  iconTimer = setTimeout(flushIcons, 30);
+}
+async function flushIcons() {
+  const batch = [...iconQueue].slice(0, 24);
+  for (const id of batch) iconQueue.delete(id);
+  if (!batch.length) return;
+  const result = await api.start("icons", batch).catch(() => []);
+  const found = new Map((Array.isArray(result) ? result : []).map(item => [item.id, item]));
+  for (const id of batch) {
+    const icon = found.get(id)?.icon ? { src: found.get(id).icon, thumb: !!found.get(id).thumb } : null;
+    icons.set(id, icon);
+    if (icon) for (const set of iconWaiters.get(id) || []) set(icon);
+    iconWaiters.delete(id);
+  }
+  if (iconQueue.size) flushIcons();
+}
+const visible = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    visible.unobserve(entry.target);
+    const holder = entry.target;
+    requestIcon(holder.dataset.icon, icon => {
+      const img = document.createElement("img");
+      img.src = icon.src; img.alt = ""; img.draggable = false;
+      holder.classList.toggle("thumb", icon.thumb);
+      holder.replaceChildren(img);
+    });
+  }
+});
+function iconFor(id, name) {
+  const holder = document.createElement("span");
+  holder.className = "icon";
+  holder.dataset.icon = id;
+  const letter = document.createElement("span");
+  letter.className = "letter";
+  letter.textContent = String(name).trim().charAt(0).toLocaleUpperCase("tr-TR") || "?";
+  holder.append(letter);
+  visible.observe(holder);
+  return holder;
+}
+
+// ---- drawing ----
+function appButton(app, kind) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = kind;
+  button.setAttribute("role", "listitem");
+  button.dataset.id = app.id;
+  button.title = app.name;
+  const label = document.createElement("span");
+  label.textContent = app.name;
+  if (kind === "row") {
+    const text = document.createElement("span");
+    text.className = "text";
+    text.append(label);
+    button.append(iconFor(app.id, app.name), text);
+  } else button.append(iconFor(app.id, app.name), label);
+  button.onclick = () => launch(app.id);
+  button.oncontextmenu = event => openAppMenu(event, app);
+  return button;
+}
+function drawPins() {
+  const pins = data.pins.map(id => apps.get(id)).filter(Boolean);
+  $("pins").replaceChildren(...pins.map(app => {
+    const tile = appButton(app, "tile");
+    tile.draggable = true;
+    tile.addEventListener("dragstart", event => {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(pinDragType, app.id);
+      tile.classList.add("dragging");
+    });
+    tile.addEventListener("dragend", () => tile.classList.remove("dragging"));
+    return tile;
+  }));
+  $("pins-empty").hidden = pins.length > 0;
+}
+function clearDropMarks() {
+  for (const tile of $("pins").querySelectorAll(".drop-before, .drop-after")) tile.classList.remove("drop-before", "drop-after");
+}
+$("pins").addEventListener("dragover", event => {
+  const tile = event.target.closest(".tile");
+  if (!tile || !event.dataTransfer.types.includes(pinDragType)) return;
+  event.preventDefault();
+  const box = tile.getBoundingClientRect();
+  clearDropMarks();
+  tile.classList.add(event.clientX >= box.left + box.width / 2 ? "drop-after" : "drop-before");
+});
+$("pins").addEventListener("dragleave", event => { if (!$("pins").contains(event.relatedTarget)) clearDropMarks(); });
+$("pins").addEventListener("drop", async event => {
+  const tile = event.target.closest(".tile");
+  clearDropMarks();
+  if (!tile) return;
+  event.preventDefault();
+  const box = tile.getBoundingClientRect();
+  const pins = await api.start("move-pin", { id: event.dataTransfer.getData(pinDragType), anchor: tile.dataset.id, after: event.clientX >= box.left + box.width / 2 });
+  if (Array.isArray(pins)) { data.pins = pins; drawPins(); }
+});
+function fileButton(item) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "row";
+  button.setAttribute("role", "listitem");
+  button.title = item.name;
+  const text = document.createElement("span");
+  text.className = "text";
+  const name = document.createElement("span");
+  name.textContent = item.name;
+  const folder = document.createElement("small");
+  folder.textContent = item.folder;
+  text.append(name, folder);
+  button.append(iconFor(item.id, item.name), text);
+  if (item.preview) button.classList.add("has-preview");
+  button.dataset.id = item.id;
+  button.onclick = () => item.kind === "app" ? launch(item.id) : run("open-recent", item.id);
+  if (item.kind === "app" && apps.has(item.id)) button.oncontextmenu = event => openAppMenu(event, apps.get(item.id));
+  return button;
+}
+function drawRecent() {
+  $("recent").replaceChildren(...data.recent.map(fileButton));
+  $("recent-empty").hidden = data.recent.length > 0;
+}
+let allDrawn = false;
+function drawAll() {
+  if (allDrawn) return;
+  allDrawn = true;
+  const nodes = [];
+  let letter = "";
+  for (const app of data.apps) {
+    if (app.letter !== letter) {
+      letter = app.letter;
+      const head = document.createElement("div");
+      head.className = "letter-head";
+      head.textContent = letter;
+      nodes.push(head);
+    }
+    nodes.push(appButton(app, "row"));
+  }
+  $("apps").replaceChildren(...nodes);
+}
+
+// ---- search: prefix, then word prefix, then anywhere, like the notch search ----
+function score(q, name) {
+  const t = name.toLocaleLowerCase("tr-TR");
+  if (t === q) return 4;
+  if (t.startsWith(q)) return 3;
+  if (t.split(/[\s\-_.()]+/).some(word => word.startsWith(q))) return 2;
+  return t.includes(q) ? 1 : 0;
+}
+let selected = 0, fileSearch = 0, fileTimer = 0;
+function heading(text) {
+  const head = document.createElement("div");
+  head.className = "letter-head";
+  head.textContent = text;
+  return head;
+}
+async function searchFiles(q) {
+  const seq = ++fileSearch;
+  const files = await api.start("search", q).catch(() => []);
+  if (seq !== fileSearch || views.results.hidden || !Array.isArray(files) || !files.length) return;
+  $("matches").append(heading(files.every(file => file.preview) ? "Resimler" : "Dosyalar"), ...files.map(fileButton));
+  $("matches-empty").hidden = true;
+  markSelected();
+}
+function drawResults() {
+  const q = query.value.trim().toLocaleLowerCase("tr-TR");
+  if (!q) { show("home"); return; }
+  show("results");
+  const hits = data.apps
+    .map((app, order) => ({ app, s: score(q, app.name), order }))
+    .filter(hit => hit.s > 0)
+    .sort((a, b) => b.s - a.s || a.order - b.order)
+    .slice(0, 12)
+    .map(hit => hit.app);
+  selected = 0;
+  $("matches").replaceChildren(...(hits.length ? [heading("Uygulamalar")] : []), ...hits.map(app => appButton(app, "row")));
+  $("matches-empty").hidden = hits.length > 0;
+  markSelected();
+  fileSearch++;
+  clearTimeout(fileTimer);
+  fileTimer = setTimeout(() => searchFiles(query.value.trim()), 150);
+}
+const resultRows = () => [...$("matches").querySelectorAll("button")];
+function markSelected() {
+  const rows = resultRows();
+  rows.forEach((row, index) => row.classList.toggle("selected", index === selected));
+  rows[selected]?.scrollIntoView({ block: "nearest" });
+}
+query.addEventListener("input", drawResults);
+query.addEventListener("keydown", event => {
+  if (views.results.hidden) return;
+  const rows = resultRows();
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!rows.length) return;
+    selected = (selected + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length;
+    markSelected();
+  } else if (event.key === "Enter" && rows[selected]) {
+    event.preventDefault();
+    rows[selected].click();
+  }
+});
+// typing anywhere goes to the search box, like Windows Start
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    if (!$("power-menu").hidden || !$("app-menu").hidden) closeFloats();
+    else if (query.value) { query.value = ""; drawResults(); }
+    else if (!views.all.hidden) show("home");
+    else api.start("close");
+    return;
+  }
+  if (document.activeElement !== query && event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) query.focus();
+});
+
+// ---- actions ----
+function setStatus(text) {
+  $("status").textContent = text;
+  if (text) setTimeout(() => { if ($("status").textContent === text) $("status").textContent = ""; }, 3000);
+}
+async function run(action, value) {
+  const done = await api.start(action, value).catch(() => false);
+  if (!done) setStatus("İşlem tamamlanamadı.");
+  return done;
+}
+const launch = id => run("launch", id);
+
+let menuApp = null;
+function closeFloats() {
+  $("power-menu").hidden = true;
+  $("app-menu").hidden = true;
+  $("power").setAttribute("aria-expanded", "false");
+  for (const button of document.querySelectorAll(".float .confirm")) resetConfirm(button);
+}
+function openAppMenu(event, app) {
+  event.preventDefault();
+  closeFloats();
+  menuApp = app;
+  const menu = $("app-menu");
+  menu.querySelector('[data-menu="pin"]').textContent = data.pins.includes(app.id) ? "Başlat’tan kaldır" : "Başlat’a sabitle";
+  menu.querySelector('[data-menu="dock"]').hidden = !app.file;
+  menu.querySelector('[data-menu="location"]').hidden = !app.file;
+  menu.hidden = false;
+  const box = document.querySelector(".start").getBoundingClientRect();
+  const width = menu.offsetWidth, height = menu.offsetHeight;
+  menu.style.left = Math.min(event.clientX, box.width - width - 8) + "px";
+  menu.style.top = Math.min(event.clientY, box.height - height - 8) + "px";
+  menu.querySelector("button").focus();
+}
+$("app-menu").addEventListener("click", async event => {
+  const action = event.target.closest("[data-menu]")?.dataset.menu;
+  if (!action || !menuApp) return;
+  const app = menuApp;
+  closeFloats();
+  if (action === "open") launch(app.id);
+  else if (action === "pin") {
+    const pins = await api.start("toggle-pin", app.id);
+    if (Array.isArray(pins)) { data.pins = pins; drawPins(); }
+  } else if (action === "dock") {
+    if (await run("pin-dock", app.id)) setStatus("Alt çubuğa sabitlendi.");
+  } else if (action === "location") run("location", app.id);
+});
+
+const powerLabels = new Map([...document.querySelectorAll("[data-power]")].map(button => [button, button.textContent]));
+function resetConfirm(button) {
+  button.classList.remove("confirm");
+  button.textContent = powerLabels.get(button);
+}
+$("power").onclick = () => {
+  const menu = $("power-menu");
+  const open = menu.hidden;
+  closeFloats();
+  menu.hidden = !open;
+  $("power").setAttribute("aria-expanded", String(open));
+  if (open) menu.querySelector("button").focus();
+};
+$("power-menu").addEventListener("click", event => {
+  const button = event.target.closest("[data-power]");
+  if (!button) return;
+  const action = button.dataset.power;
+  // signing out, restarting and shutting down end the session: ask with a second click
+  if (data.confirm.includes(action) && !button.classList.contains("confirm")) {
+    for (const other of document.querySelectorAll("#power-menu .confirm")) resetConfirm(other);
+    button.classList.add("confirm");
+    button.textContent = powerLabels.get(button) + " · Emin misin? Tekrar tıkla";
+    return;
+  }
+  closeFloats();
+  run("power", action);
+});
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest(".float, #power")) closeFloats();
+});
+$("show-all").onclick = () => { drawAll(); show("all"); };
+$("show-home").onclick = () => show("home");
+$("windows-start").onclick = () => run("windows-start");
+$("open-files").onclick = () => run("files");
+$("open-settings").onclick = () => run("settings");
+
+// ---- data ----
+function apply(next) {
+  data = next;
+  apps = new Map(data.apps.map(app => [app.id, app]));
+  allDrawn = false;
+  $("user-name").textContent = data.user.name || "Kullanıcı";
+  $("avatar").textContent = data.user.initial || "•";
+  drawPins();
+  drawRecent();
+  if (!views.all.hidden) drawAll();
+  if (!views.results.hidden) drawResults();
+}
+api.onAppearance(({ theme, motion }) => {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.motion = motion;
+});
+api.onStart(next => {
+  apply(next);
+  query.value = "";
+  show("home");
+  query.focus();
+});
+api.start("data").then(next => { if (next) apply(next); query.focus(); });

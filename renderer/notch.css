@@ -957,3 +957,11 @@ button.link:hover { background: var(--secondary); }
 .notch.open #appsGrip { display: grid; }
 #appsGrip::before { content: ""; width: 29px; height: 3px; border-radius: 3px; background: var(--muted); }
 .qmixer li.wheel-selected { background: var(--secondary); border-radius: 6px; }
+
+#searchList button { display: flex; align-items: center; }
+#searchList button small { flex: none; }
+#searchList button .search-result-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-app-icon { display: inline-grid; flex: none; place-items: center; width: 21px; height: 21px; margin-right: 3px; border-radius: 5px; background: var(--card); font-size: 11px; }
+.search-app-icon img { width: 19px; height: 19px; object-fit: contain; }
+.search-app-icon.thumb { width: 30px; height: 30px; margin-right: 6px; overflow: hidden; }
+.search-app-icon.thumb img { width: 30px; height: 30px; object-fit: cover; }

@@ -1368,7 +1368,22 @@ function drawSearch() {
     b.className = i === searchPick ? "sel" : "";
     b.setAttribute("role", "option");
     b.setAttribute("aria-selected", i === searchPick);
-    b.append(h.title, Object.assign(document.createElement("small"), { textContent: h.sub }));
+    if (h.kind === "app" || (h.kind === "file" && h.icon)) {
+      const icon = document.createElement("span");
+      icon.className = "search-app-icon" + (h.thumb ? " thumb" : "");
+      icon.setAttribute("aria-hidden", "true");
+      if (h.icon) {
+        const image = document.createElement("img");
+        image.src = h.icon;
+        image.alt = "";
+        icon.append(image);
+      } else icon.textContent = h.title.trim().slice(0, 1).toLocaleUpperCase("tr-TR");
+      b.append(icon);
+    }
+    const title = document.createElement("span");
+    title.className = "search-result-title";
+    title.textContent = h.title;
+    b.append(title, Object.assign(document.createElement("small"), { textContent: h.sub }));
     b.onclick = () => chooseSearch(i);
     li.append(b);
     return li;
@@ -1379,6 +1394,14 @@ async function runSearch() {
   const hits = q.trim() ? await window.bridge.search(q) : [];
   if (seq !== searchSeq) return; // a newer keystroke is already searching
   searchHits = hits; searchPick = 0; drawSearch();
+  // app logos, and pictures of what is inside for images, videos and PDFs
+  const apps = hits.filter(hit => hit.kind === "app" || hit.kind === "file");
+  if (!apps.length) return;
+  const resolved = await window.bridge.searchIcons(apps.map(hit => hit.id)).catch(() => []);
+  if (seq !== searchSeq || openPanel !== "searchPanel") return;
+  const logos = new Map(resolved.map(item => [item.id, item]));
+  for (const hit of apps) { hit.icon = logos.get(hit.id)?.icon; hit.thumb = !!logos.get(hit.id)?.thumb; }
+  if (resolved.some(({ icon }) => icon)) drawSearch();
 }
 function chooseSearch(i) {
   const h = searchHits[i];
@@ -1404,7 +1427,7 @@ window.bridge.onSearch(() => {
   $("searchInput").value = ""; searchHits = []; drawSearch();
   $("searchInput").focus();
 });
-OPENED.searchPanel = () => { holdOpen(5000); $("searchInput").value = ""; searchHits = []; drawSearch(); $("searchInput").focus(); };
+OPENED.searchPanel = () => { searchSeq++; holdOpen(5000); $("searchInput").value = ""; searchHits = []; drawSearch(); $("searchInput").focus(); };
 window.bridge.onSearchDone(msg => toast({ hud: "search", app: "Ara", svg: hudSvg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), color: "#3a3a3c", title: msg, ms: 1800 }));
 
 let clipItems = [];

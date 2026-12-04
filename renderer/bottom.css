@@ -142,3 +142,21 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 :root[data-collapsed="true"] .bar { margin-top: 47px; }
 
 .bar.pin-drop-target { box-shadow: inset 0 0 0 1px var(--mark); }
+
+/* Running state: a short mark, a wider one for the app in front, a second dot for more windows. */
+.bar .window::after { width: 6px; left: calc(50% - 3px); transition: width .18s ease, left .18s ease; }
+.bar .window.active { background: var(--over); }
+.bar .window.active::after { width: 16px; left: calc(50% - 8px); }
+.bar .window[data-count]::before {
+  content: ""; position: absolute; width: 4px; height: 2px; bottom: 2px; border-radius: 5px;
+  left: calc(50% + 6px); background: var(--mark); opacity: .6;
+}
+.bar .window.active[data-count]::before { left: calc(50% + 11px); }
+/* A window asking for attention (a new chat message, a finished download). */
+.bar .window.attention { background: #f0a23a55; animation: attention 1s ease-in-out 3; }
+.bar .window.attention::after { background: #f0a23a; }
+@keyframes attention { 50% { background: #f0a23aa8; } }
+:root[data-motion="off"] .bar .window.attention { animation: none; }
+@media (prefers-reduced-motion: reduce) { .bar .window.attention { animation: none; } }
+/* Hover lifts without the springy overshoot that read as the bar jumping. */
+.bar button { transition: background .16s ease, transform .16s ease-out; }

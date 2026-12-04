@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>BayhanWinUİ | Başlat</title>
+<link rel="stylesheet" href="bottom.css">
+<link rel="stylesheet" href="start-menu.css">
+</head>
+<body>
+<main class="start" aria-label="Başlat">
+  <div class="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg>
+    <input id="query" type="search" placeholder="Uygulama ara" aria-label="Uygulama ara" autocomplete="off" spellcheck="false">
+  </div>
+
+  <section id="home">
+    <header><h1>Sabitlenmiş</h1><button type="button" class="link" id="show-all">Tüm uygulamalar <span aria-hidden="true">›</span></button></header>
+    <div id="pins" class="grid" role="list" aria-label="Sabitlenmiş uygulamalar"></div>
+    <p class="empty" id="pins-empty" hidden>Bir uygulamaya sağ tıklayıp “Başlat’a sabitle”yi seç.</p>
+    <header><h1>Son açılanlar</h1></header>
+    <div id="recent" class="recent" role="list" aria-label="Son açılan uygulamalar ve dosyalar"></div>
+    <p class="empty" id="recent-empty" hidden>Henüz açılan bir şey yok.</p>
+  </section>
+
+  <section id="all" hidden>
+    <header><h1>Tüm uygulamalar</h1><button type="button" class="link" id="show-home"><span aria-hidden="true">‹</span> Geri</button></header>
+    <div id="apps" class="list" role="list" aria-label="Tüm uygulamalar"></div>
+  </section>
+
+  <section id="results" hidden>
+    <header><h1>En iyi eşleşmeler</h1></header>
+    <div id="matches" class="list" role="list" aria-label="Arama sonuçları"></div>
+    <p class="empty" id="matches-empty" hidden>Eşleşen uygulama yok.</p>
+  </section>
+
+  <footer>
+    <span class="user"><span class="avatar" id="avatar" aria-hidden="true"></span><span id="user-name"></span></span>
+    <span class="actions">
+      <button type="button" id="windows-start" title="Windows Başlat menüsü" aria-label="Windows Başlat menüsü"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></button>
+      <button type="button" id="open-files" title="Dosya Gezgini" aria-label="Dosya Gezgini"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></button>
+      <button type="button" id="open-settings" title="BayhanWinUİ ayarları" aria-label="BayhanWinUİ ayarları"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <button type="button" id="power" title="Güç" aria-label="Güç" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 3v9m6.4-5.4a9 9 0 1 1-12.8 0"/></svg></button>
+    </span>
+  </footer>
+
+  <div id="power-menu" class="float" role="menu" hidden>
+    <button type="button" role="menuitem" data-power="lock">Kilitle</button>
+    <button type="button" role="menuitem" data-power="sleep">Uyku</button>
+    <button type="button" role="menuitem" data-power="signout">Oturumu kapat</button>
+    <button type="button" role="menuitem" data-power="restart">Yeniden başlat</button>
+    <button type="button" role="menuitem" data-power="shutdown">Bilgisayarı kapat</button>
+  </div>
+  <div id="app-menu" class="float" role="menu" hidden>
+    <button type="button" role="menuitem" data-menu="open">Aç</button>
+    <button type="button" role="menuitem" data-menu="pin">Başlat’a sabitle</button>
+    <button type="button" role="menuitem" data-menu="dock">Alt çubuğa sabitle</button>
+    <button type="button" role="menuitem" data-menu="location">Dosya konumunu aç</button>
+  </div>
+  <p id="status" class="status" role="status"></p>
+</main>
+<script src="start-menu.js"></script>
+</body>
+</html>

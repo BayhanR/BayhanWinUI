@@ -2,6 +2,7 @@
 // value fall back to their default, so nothing later trips over them; unknown keys stay.
 const studio = require("./theme-studio");
 const { validPins } = require("./dock-pins");
+const { validStartPins, validRecentApps } = require("./start-menu");
 const bool = v => typeof v === "boolean";
 const text = v => typeof v === "string";
 const clock = v => text(v) && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -13,7 +14,7 @@ const CHECKS = {
   userName: text, customPet: text,
   displayId: v => v === null || number(v),
   notifications: bool, hideInFullscreen: bool, lyrics: bool, dnd: bool, clipboardHistory: bool, volumeHud: bool, focusDnd: bool, universalSearch: bool,
-  dockPins: validPins, bottomPanel: bool, hideNativeTaskbar: bool, gameStrip: bool, gameExecutables: text, dockMinWidth: v => Number.isInteger(v) && v >= 0 && v <= 3000, topAlwaysOpen: bool, bottomAutoHide: bool, bottomAlwaysOpen: bool, clockPanel: v => ["top", "bottom", "both"].includes(v), showBattery: bool, idleHide: bool, hideWindowsBanners: bool, screenshotShelf: bool, agentUpdates: bool, powerAnim: bool, pet: bool,
+  dockPins: validPins, startPins: v => v === null || validStartPins(v), startMenu: v => v === "bayhan" || v === "windows", startRecentApps: validRecentApps, winKeyStart: bool, bottomPanel: bool, hideNativeTaskbar: bool, gameStrip: bool, gameExecutables: text, dockMinWidth: v => Number.isInteger(v) && v >= 0 && v <= 3000, topAlwaysOpen: bool, bottomAutoHide: bool, bottomAlwaysOpen: bool, clockPanel: v => ["top", "bottom", "both"].includes(v), showBattery: bool, idleHide: bool, hideWindowsBanners: bool, screenshotShelf: bool, agentUpdates: bool, powerAnim: bool, pet: bool,
   permissionWaitSeconds: v => number(v) && v >= 0 && v <= 24,
   dndFrom: time, dndTo: time, dndSkipUntil: number,
   weatherUnit: v => v === "C" || v === "F",

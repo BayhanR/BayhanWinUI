@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld("bridge", {
   onSearch: on("search"),
   onSearchDone: on("searchDone"),
   search: q => ipcRenderer.invoke("search", q),
+  searchIcons: ids => ipcRenderer.invoke("search-icons", ids),
   searchRun: id => ipcRenderer.send("searchRun", id),
   quickGet: () => ipcRenderer.invoke("quickGet"),
   mixerGet: () => ipcRenderer.invoke("mixerGet"),

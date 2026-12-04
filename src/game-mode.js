@@ -1,14 +1,17 @@
 const { createInterface } = require("node:readline");
 const path = require("node:path");
 const BROWSER = /^(chrome|msedge|firefox|brave|opera|vivaldi|iexplore|browser|waterfox|librewolf|floorp|zen|arc|msedgewebview2)$/i;
-function detectGame(state, config) {
-  if (!(state?.gameFullscreen ?? state?.fullscreen) || !Number.isInteger(state.fgPid) || state.fgPid < 1) return null;
+function detectGame(state, config, includeWindowed = false) {
+  if (!Number.isInteger(state?.fgPid) || state.fgPid < 1) return null;
+  const fillsScreen = state.gameFullscreen ?? state.fullscreen;
+  if (!fillsScreen && !includeWindowed) return null;
   const name = String(state.app || "").replace(/\.exe$/i, "");
   if (!name || BROWSER.test(name)) return null;
   const file = String(state.fgPath || "").toLowerCase();
   const tracked = String(config.gameExecutables || "").split(/[;,\n]/).some(v => v.trim().toLowerCase().replace(/\.exe$/, "") === name.toLowerCase());
   const library = /[\\/](?:steamapps[\\/]common|epic games|xboxgames|gog games|riot games|ea games|ubisoft game launcher[\\/]games)[\\/]/i;
-  if (!tracked && !library.test(file)) return null;
+  const leagueMatch = /^league of legends$/i.test(name);
+  if (!tracked && !leagueMatch && !(fillsScreen && library.test(file))) return null;
   return { pid: state.fgPid, name };
 }
 function hideNotch(game, fullscreen, config) {

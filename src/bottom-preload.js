@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld("bottomBar", {
   onWindows: fn => ipcRenderer.on("bottom-windows", (_, value) => fn(value)),
   onAppearance: fn => ipcRenderer.on("bottom-appearance", (_, value) => fn(value)),
   onMedia: fn => ipcRenderer.on("bottom-media", (_, value) => fn(value)),
+  start: (name, value) => ipcRenderer.invoke("start-menu", name, value),
+  onStart: fn => ipcRenderer.on("start-data", (_, value) => fn(value)),
 });
 
 if (location.pathname.endsWith("/bottom.html")) {

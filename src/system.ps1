@@ -22,6 +22,8 @@ public static class Fg {
   }
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int index);
   [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
   [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -29,6 +31,11 @@ public static class Fg {
   public static int[] ForegroundCenter() {
     RECT r;
     return GetWindowRect(GetForegroundWindow(), out r) ? new[] { (r.L + r.R) / 2, (r.T + r.B) / 2 } : null;
+  }
+  [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+  public static bool ExclusiveFullscreen() {
+    int state;
+    return SHQueryUserNotificationState(out state) == 0 && state == 3;
   }
   public static uint ForegroundPid() {
     IntPtr h = GetForegroundWindow();
@@ -39,6 +46,8 @@ public static class Fg {
   public static string Fullscreen() {
     IntPtr h = GetForegroundWindow();
     if (h == IntPtr.Zero) return null;
+    const int Style = -16, Caption = 0x00C00000;
+    if (IsZoomed(h) && (GetWindowLong(h, Style) & Caption) == Caption) return null;
     var cls = new StringBuilder(64); GetClassName(h, cls, 64);
     string c = cls.ToString();
     if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return null; // desktop / taskbar
@@ -89,7 +98,8 @@ function Captures {
 $last = ""; $lastWindows = ""; $windowTick = 0
 $fsPrev = $false; $fsStable = $false
 while ($true) {
-  if ($windowTick % 2 -eq 0) {
+  # the dock is hidden over fullscreen apps and games: no window listing until they leave
+  if ($windowTick % 2 -eq 0 -and -not $fsStable) {
     $windows = & (Join-Path $PSScriptRoot 'open-windows.ps1')
     if ($windows -ne $lastWindows) { $lastWindows = $windows; Write-Output ("WINDOWS " + $windows) }
   }
@@ -108,6 +118,7 @@ while ($true) {
     capture    = Captures
     hasBattery = [Fg]::HasBattery()
     fullscreen = $fsStable
+    exclusiveFullscreen = [bool]($fsNow -and [Fg]::ExclusiveFullscreen())
     gameFullscreen = [bool]($fsNow -and [int]$fsPid -eq [int]$foreground.Id)
     app        = ([string]$foreground.ProcessName).ToLower()
     fgPid      = [int]$foreground.Id

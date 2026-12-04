@@ -10,13 +10,15 @@ test("a dropped app stays on the dock after closing, and Start routes to Windows
   assert.equal(validPins(restored), true);
   const icons = new Map([[pin.key, "saved-icon"]]);
   const running = { id: 7, handle: "8", title: "Document", path: "c:\\apps\\editor.EXE", icon: "live-icon" };
-  assert.deepEqual(combine(restored, [running], icons), [{ ...running, title: "Editor", pinKey: pin.key }]);
+  assert.deepEqual(combine(restored, [running], icons), [{ ...running, title: "Editor", windowTitle: "Document", pinKey: pin.key }]);
   assert.deepEqual(combine(restored, [], icons), [{ title: "Editor", pinKey: pin.key, icon: "saved-icon" }]);
   assert.equal(makePin("C:\\Desktop\\document.lnk", () => ({ target: "C:\\Docs\\note.txt" })), null);
   assert.equal(combine([], [], icons).length, 0);
   const source = readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
   const shortcut = readFileSync(path.join(__dirname, "../src/bottom-panel.ps1"), "utf8");
-  assert.match(source, /case "start":[\s\S]*?case "notifications":\s*return runScript\("bottom-panel\.ps1", \[action\]\)/);
+  assert.match(source, /case "start":\s*if \(config\.startMenu === "windows"\) return pressWindowsKey\("start"\);\s*openStartMenu\(\);/);
+  assert.match(source, /case "notifications":\s*return pressWindowsKey\(action\);/);
+  assert.match(source, /function pressWindowsKey[\s\S]*?return runScript\("bottom-panel\.ps1", \[action\]\)/);
   assert.match(shortcut, /\bstart = 0x5B\b/);
   const shortcutPath = "C:/Users/Sam/Desktop/Store app.lnk";
   const storePin = makePin(shortcutPath, () => ({ target: "" }));
@@ -41,4 +43,25 @@ test("a dropped app stays on the dock after closing, and Start routes to Windows
   assert.equal(transfer.dropEffect, "copy");
   events.get("drop")({ dataTransfer: transfer, preventDefault() {} });
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(["bottom-panel", "pin-files", [shortcutPath]]));
+});
+
+test("windows of one app share a button, Store apps and idle pins keep their own", () => {
+  const { group } = require("../src/dock-pins");
+  const explorer = (id, handle, title) => ({ id, handle, title, name: "explorer", path: "C:/Windows/explorer.exe" });
+  const entries = [
+    { title: "Editor", pinKey: "c:/apps/editor.exe", icon: "" },
+    explorer(10, "1", "Belgeler"), { id: 20, handle: "5", title: "Ayarlar", name: "ApplicationFrameHost", path: "C:/Windows/System32/ApplicationFrameHost.exe" },
+    explorer(10, "2", "İndirilenler"), { id: 20, handle: "6", title: "Hesap Makinesi", name: "ApplicationFrameHost", path: "C:/Windows/System32/ApplicationFrameHost.exe" },
+    { id: 30, handle: "9", title: "Yönetici", name: "elevated" }, { id: 31, handle: "11", title: "Yönetici 2", name: "Elevated" },
+  ];
+  const grouped = group(entries);
+  assert.deepEqual(grouped.map(item => item.title), ["Editor", "Belgeler", "Ayarlar", "Hesap Makinesi", "Yönetici"]);
+  assert.deepEqual(grouped[0].windows, []);
+  assert.deepEqual(grouped[1].windows.map(window => window.title), ["Belgeler", "İndirilenler"]);
+  assert.equal(grouped[4].windows.length, 2);
+  const pinned = group([{ id: 7, handle: "8", title: "Editor", windowTitle: "Belge 1", path: "C:/Apps/editor.exe", pinKey: "k" },
+    { id: 7, handle: "9", title: "Belge 2", path: "c:/apps/EDITOR.exe" }]);
+  assert.equal(pinned.length, 1);
+  assert.equal("windowTitle" in pinned[0], false);
+  assert.deepEqual(pinned[0].windows.map(window => window.title), ["Belge 1", "Belge 2"]);
 });

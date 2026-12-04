@@ -102,3 +102,11 @@ test("a minimum score keeps loose letter matches out", () => {
   assert.deepStrictEqual(rank("wifi", items, 8, 60).map(i => i.title), ["wifi-notes.txt", "my-wifi"]);
   assert.strictEqual(rank("wifi", items).length, 3);
 });
+
+test("picture words list the newest pictures; other words still match names", () => {
+  const { wantsPictures, PICTURE } = require("../src/search");
+  for (const word of ["resim", "Resimler", "foto", "fotoğ", "png", "ekran gör", "screens"]) assert.equal(wantsPictures(word), true, word);
+  for (const word of ["re", "rapor", "chrome", "pngx"]) assert.equal(wantsPictures(word), false, word);
+  assert.equal(PICTURE.test("C:/a/Ekran.PNG"), true);
+  assert.equal(PICTURE.test("C:/a/belge.pdf"), false);
+});

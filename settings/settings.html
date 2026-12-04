@@ -40,7 +40,7 @@
     <div class="row col"><span class="inline themein"><input type="text" id="themeCode" maxlength="400" placeholder="islet-theme:…" aria-label="Uygulanacak tema kodu" spellcheck="false"><button type="button" class="primary" id="themeApply">Uygula</button></span></div>
     <label class="row"><span>Boştayken ince bir çizgiye küçült</span><input type="checkbox" name="idleHide"></label>
     <label class="row col"><span>Adın</span><input type="text" name="userName" maxlength="40" placeholder="Boş bırakırsan selamlamada Windows kullanıcı adın kullanılır"></label>
-    <label class="row"><span>Tam ekranda panelleri gizle<small>Sürekli açık tutulan paneller görünür kalır.</small></span><input type="checkbox" name="hideInFullscreen"></label>
+    <label class="row"><span>Tam ekranda üst çentiği gizle</span><input type="checkbox" name="hideInFullscreen"></label>
     <label class="row"><span>Şarj kablosu takılıp çıkarıldığında kara delik animasyonu oynat</span><input type="checkbox" name="powerAnim"></label>
     <label class="row"><span>Animasyon stili</span>
       <select name="powerAnimStyle"><option value="cinematic">Sinematik</option><option value="subtle">Sade</option></select>
@@ -90,10 +90,12 @@
     <label class="row"><span>Saatin konumu</span><select name="clockPanel"><option value="top">Üst panel</option><option value="bottom">Alt panel</option><option value="both">Her iki panel</option></select></label>
     <label class="row"><span>Üst panelde pil yüzdesini göster</span><input type="checkbox" name="showBattery"></label>
     <label class="row"><span>Üst çentiği küçük haliyle sürekli göster<small>İmleç üzerine gelince genişler, ayrılınca küçülür.</small></span><input type="checkbox" name="topAlwaysOpen"></label>
-    <label class="row"><span>Alt görev panelini sürekli açık tut<small>Alt panel tam ekranda da görünür ve otomatik gizlenmez.</small></span><input type="checkbox" name="bottomAlwaysOpen"></label>
+    <label class="row"><span>Alt görev panelini sürekli açık tut<small>Masaüstünde otomatik gizlenmez. Tam ekranda gizlenir.</small></span><input type="checkbox" name="bottomAlwaysOpen"></label>
     <label class="row"><span>Alt görev panelini otomatik gizle<small>İmleci ekranın alt kenarına getirince açılır.</small></span><input type="checkbox" name="bottomAutoHide"></label>
     <label class="row"><span>Alt görev panelini göster</span><input type="checkbox" name="bottomPanel"></label>
     <label class="row"><span>Windows görev çubuğunu gizle<small>BayhanWinUİ alt paneli açıkken uygulanır. Uygulamadan çıkınca Windows çubuğu geri gelir.</small></span><input type="checkbox" name="hideNativeTaskbar"></label>
+    <label class="row"><span>Başlat düğmesi<small>Alt paneldeki Başlat düğmesinin açacağı menü.</small></span><select name="startMenu"><option value="bayhan">BayhanWinUİ Başlat</option><option value="windows">Windows Başlat</option></select></label>
+    <label class="row"><span>Win tuşu BayhanWinUİ Başlat’ı açsın<small>Win tuşuna tek başına basınca açılır. Win+E gibi kısayollar çalışmaya devam eder.</small></span><input type="checkbox" name="winKeyStart"></label>
     <label class="row"><span>Oyun performans şeridi<small>Öndeki kenarlıksız tam ekran Steam oyunu veya aşağıdaki oyunlar için çalışır.</small></span><input type="checkbox" name="gameStrip"></label>
     <label class="row col"><span>Ek oyunların .exe adları</span><input name="gameExecutables" maxlength="500" placeholder="ör. VALORANT-Win64-Shipping.exe, GTA5.exe"></label>
     <label class="row"><span>Windows ile başlat</span><input type="checkbox" name="login"></label>

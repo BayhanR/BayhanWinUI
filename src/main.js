@@ -11,6 +11,7 @@ const notifications = require("./notifications");
 const calendar = require("./calendar");
 const icons = require("./icons");
 const dockPins = require("./dock-pins");
+const startMenu = require("./start-menu");
 const bridge = require("./claude-bridge");
 const lyrics = require("./lyrics");
 const weather = require("./weather");
@@ -79,7 +80,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], startMenu: "bayhan", startPins: null, startRecentApps: [], winKeyStart: true, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -251,8 +252,8 @@ function showSongChange() {
     if (popup.isDestroyed()) return;
     popup.webContents.send("song-exit");
     songHide = setTimeout(() => {
-      if (!popup.isDestroyed()) popup.hide();
       pendingSong = null;
+      if (!popup.isDestroyed()) popup.close();
     }, motion ? 200 : 0);
   }, 2800);
 }
@@ -275,6 +276,7 @@ function announceSong(track) {
   const page = path.join(__dirname, "..", "renderer", "song-change.html");
   windowGuard.guard(popup, page);
   popup.once("ready-to-show", () => { songPopupReady = true; showSongChange(); });
+  popup.once("closed", () => { if (songPopup === popup) { songPopup = null; songPopupReady = false; } });
   popup.loadFile(page).catch(error => {
     console.warn("song-change", error.message);
     if (!popup.isDestroyed()) popup.destroy();
@@ -337,8 +339,10 @@ ipcMain.on("seek", (_, sec) => {
 let fullscreen = false, lastSystem = null; // the helper only reports changes: a reloaded page gets the last one
 function onSystemLine(l) {
   let d; try { d = JSON.parse(l); } catch { return; }
+  const foreground = lastSystem?.fgPid;
   lastSystem = d;
   send("system", d);
+  if (!activeWindow && foreground !== d.fgPid) sendDockWindows();
   fullscreen = d.fullscreen;
   applyVisibility();
 }
@@ -371,15 +375,17 @@ function startHelpers() {
   return helpers;
 }
 const helpers = helperLifecycle(startHelpers);
-// out of the way during games and videos (unless turned off in settings)
-function hidePanelsForFullscreen() {
-  return !!activeGame || (fullscreen && config.hideInFullscreen);
+function gameBlocksNotch() {
+  return lastSystem?.exclusiveFullscreen || !!gameMode.detectGame(lastSystem, config, true);
+}
+function toggleNotch() {
+  if (!gameBlocksNotch()) send("toggle");
 }
 function applyVisibility() {
   if (!win || win.isDestroyed()) return;
   const game = gameMode.detectGame(lastSystem, config);
   syncGameMode(config.gameStrip ? game : null);
-  const hide = gameMode.hideNotch(game, fullscreen, config);
+  const hide = gameBlocksNotch() || gameMode.hideNotch(game, fullscreen, config);
   if (hide && win.isVisible()) {
     win.hide();
     notchIsOpen = false;
@@ -387,7 +393,7 @@ function applyVisibility() {
     send("notchLeave");
     drawerHovered = false;
     syncNotificationDrawer(false);
-    if (Date.now() >= drawerNotificationUntil) notificationDrawer?.hide();
+    if (Date.now() >= drawerNotificationUntil) notificationDrawer?.close();
   }
   else if (!hide && !win.isVisible()) { win.showInactive(); syncNotchWatch(); }
   captureFor();
@@ -769,14 +775,32 @@ function refreshApps() {
     } catch (e) { console.warn("Get-StartApps", e.message); }
   });
 }
-let fileIndex = [];
-async function refreshFiles() {
+let fileIndex = [], fileIndexAt = 0, fileScan = null;
+function refreshFiles() {
   const names = ["desktop", "documents", "downloads", "pictures", "videos", "music"];
-  fileIndex = await universalSearch.scanFiles([...new Set(names.map(n => { try { return app.getPath(n); } catch { return null; } }).filter(Boolean))]);
+  fileScan ||= universalSearch.scanFiles([...new Set(names.map(n => { try { return app.getPath(n); } catch { return null; } }).filter(Boolean))])
+    .then(list => { fileIndex = list; fileIndexAt = Date.now(); })
+    .finally(() => { fileScan = null; });
+  return fileScan;
+}
+// A scan takes well under a second, so a search rescans an index older than 20 s first:
+// a screenshot taken a moment ago is found. Nothing is scanned in the background while a game runs.
+async function freshFiles() {
+  if (Date.now() - fileIndexAt > 20000) await refreshFiles().catch(error => console.warn("files", error.message));
+}
+function playing() {
+  return !!lastSystem?.exclusiveFullscreen || !!gameMode.detectGame(lastSystem, config, true) || !!lastSystem?.fullscreen;
+}
+// "resim", "foto", "png"…: the newest pictures, by the time they were saved
+async function newestPictures(limit) {
+  const pictures = fileIndex.filter(item => universalSearch.PICTURE.test(item.path)).slice(0, 3000);
+  const dated = await Promise.all(pictures.map(item => fs.promises.stat(item.path).then(stat => ({ item, at: stat.mtimeMs }), () => null)));
+  return dated.filter(Boolean).sort((a, b) => b.at - a.at).slice(0, limit).map(({ item }) => item);
 }
 const oneLine = s => s.replace(/\s+/g, " ").trim().slice(0, 120);
-ipcMain.handle("search", (_, q) => {
+ipcMain.handle("search", async (_, q) => {
   if (typeof q !== "string" || !q.trim()) { searchResults = new Map(); return []; }
+  await freshFiles();
   if (Date.now() - appIndexAt > 600000) refreshApps();
   const notes = loadNotes(app.getPath("userData")).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const items = [
@@ -787,9 +811,20 @@ ipcMain.handle("search", (_, q) => {
     ...(config.clipboardHistory ? clipStore().view().map((c, i) => ({ id: "clip:" + i, title: oneLine(c.text), sub: "Clipboard: copy again", kind: "clip", text: clipStore().text(i) })) : []),
     ...notes.map((l, i) => ({ id: "note:" + i, title: oneLine(l), sub: "Note: copy line", kind: "note", text: l })),
   ];
-  const top = universalSearch.withFiles(universalSearch.rank(q, items, 8), universalSearch.rank(q, fileIndex, 3, 60)); // files must contain what was typed
+  const pictures = universalSearch.wantsPictures(q);
+  const files = pictures ? await newestPictures(5) : universalSearch.rank(q, fileIndex, 3, 60); // files must contain what was typed
+  const top = universalSearch.withFiles(universalSearch.rank(q, items, 8), files, 8, pictures ? 5 : 3);
   searchResults = new Map(top.map(r => [r.id, r]));
   return top.map(({ id, title, sub, kind }) => ({ id, title, sub, kind }));
+});
+ipcMain.handle("search-icons", async (event, ids) => {
+  if (event.sender !== win?.webContents || !Array.isArray(ids)) return [];
+  const hits = ids.slice(0, 8).map(id => searchResults.get(id)).filter(result => result?.kind === "app" || result?.kind === "file");
+  return Promise.all(hits.map(async ({ id, kind, appId, file, path: target }) => {
+    if (kind === "file") return { id, ...await icons.forFile(target) };
+    const icon = (file && await icons.forNotification(file)) || (appId && await icons.forNotification(appId)) || "";
+    return { id, icon, thumb: false };
+  }));
 });
 function toggleRadio(kind) {
   const name = kind === "wifi" ? "Wi-Fi" : "Bluetooth";
@@ -899,7 +934,7 @@ ipcMain.on("searchRun", (_, id) => {
   const r = typeof id === "string" ? searchResults.get(id) : null;
   if (!r) return;
   if (r.kind === "file") shell.openPath(r.path).then(err => err && console.warn("open file", err));
-  else if (r.kind === "app") launchIndexedApp(r);
+  else if (r.kind === "app") { launchIndexedApp(r); rememberApp(r.id); }
   else if (r.text !== undefined) { lastClip = r.text; clipboard.writeText(r.text).catch(e => console.warn("clipboard", e.message)); send("searchDone", "Kopyalandı"); }
   else if (r.uri) shell.openExternal(r.uri);
   else if (r.panel) send("openPanel", r.panel);
@@ -908,7 +943,7 @@ ipcMain.on("searchRun", (_, id) => {
 });
 // the notch only takes keys when its window has focus, and is click-through until the pointer is over it
 function openSearch() {
-  if (!win || gameMode.detectGame(lastSystem, config)) return;
+  if (!win || gameBlocksNotch()) return;
   win.setIgnoreMouseEvents(false);
   win.show();
   win.focus();
@@ -1134,7 +1169,7 @@ ipcMain.handle("settings:save", (_, v) => {
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
     gameStrip: !!v.gameStrip, gameExecutables: str(v.gameExecutables, 500),
-    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
+    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, startMenu: v.startMenu === "windows" ? "windows" : "bayhan", winKeyStart: !!v.winKeyStart, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
     notifications: !!v.notifications, hideWindowsBanners: !!v.hideWindowsBanners, dnd: !!v.dnd, dndFrom: time(v.dndFrom), dndTo: time(v.dndTo),
@@ -1408,7 +1443,7 @@ function buildMenu() {
   const current = targetDisplay().id;
   tray.setContextMenu(Menu.buildFromTemplate([
     ...(updateReady ? [{ label: `Restart to update to ${updateReady}`, click: installUpdate }, { type: "separator" }] : []),
-    { label: "BayhanWinUİ göster / gizle  (Ctrl+Alt+N)", click: () => send("toggle") },
+    { label: "BayhanWinUİ göster / gizle  (Ctrl+Alt+N)", click: toggleNotch },
     {
       label: timerEnd ? "Sayaç (çalışıyor)" : "Sayaç", submenu: [
         ...[5, 15, 25, 50].map(m => ({ label: `${m} dakika`, click: () => setTimer(m) })),
@@ -1539,15 +1574,15 @@ app.whenReady().then(() => {
   // resolution, scale or primary monitor changed with nothing plugged in. Sizes here are
   // already device-independent, so the zoom stays the size setting and isn't scaled again
   screen.on("display-metrics-changed", () => { buildMenu(); placeWindow(true); });
-  globalShortcut.register("Control+Alt+N", () => send("toggle"));
+  globalShortcut.register("Control+Alt+N", toggleNotch);
   globalShortcut.register("Control+Alt+M", nextScreen);
   applySearchHotkey();
   refreshApps(); // ready before the first search
   refreshFiles().catch(e => console.warn("files", e.message));
-  setInterval(() => refreshFiles().catch(e => console.warn("files", e.message)), 600000);
+  setInterval(() => { if (!playing()) refreshFiles().catch(e => console.warn("files", e.message)); }, 600000);
 });
 app.on("window-all-closed", e => e.preventDefault());
-app.on("before-quit", () => { app.isQuitting = true; stopGameMode(); syncNativeTaskbar(); syncDockWorkArea(); });
+app.on("before-quit", () => { app.isQuitting = true; stopGameMode(); syncDockWorkArea(); });
 app.on("will-quit", () => {
   phoneDrop.stop();
   btConnect.stop();
@@ -1651,55 +1686,75 @@ function placeBottomPanel() {
 function bottomAutoHides() {
   return config.bottomAutoHide && !config.bottomAlwaysOpen;
 }
-let nativeTaskbarHelper;
-function shouldHideNativeTaskbar() {
-  return process.platform === "win32" && !app.isQuitting && config.hideNativeTaskbar && config.bottomPanel && bottomReady;
-}
-function syncNativeTaskbar() {
-  if (!shouldHideNativeTaskbar()) {
-    if (nativeTaskbarHelper && !nativeTaskbarHelper.stdin.writableEnded) nativeTaskbarHelper.stdin.end();
-    return;
+let dockWorkAreaHelper, dockWorkAreaFlags = 0, dockWindowsKey = null, dockGaming = null;
+// Win alone opens our Start menu when it is the chosen one; during a game the helper drops its
+// keyboard and window hooks so nothing sits between the game and its input
+function syncWindowsKey() {
+  if (!dockWorkAreaHelper || dockWorkAreaHelper.stdin.writableEnded) return;
+  const take = config.startMenu !== "windows" && !!config.winKeyStart;
+  if (dockWindowsKey !== take) {
+    dockWindowsKey = take;
+    dockWorkAreaHelper.stdin.write(`winkey:${take ? 1 : 0}\n`);
   }
-  if (nativeTaskbarHelper) return;
-  const helper = spawn("powershell.exe", [...PS, path.join(__dirname, "native-taskbar.ps1"), String(process.pid)], {
-    windowsHide: true, stdio: ["pipe", "ignore", "inherit"],
-  });
-  nativeTaskbarHelper = helper;
-  helper.stdin.on("error", () => {});
-  helper.once("error", error => console.warn("native-taskbar", error.message));
-  helper.once("close", () => {
-    nativeTaskbarHelper = null;
-    if (helper.stdin.writableEnded && helper.exitCode === 0 && shouldHideNativeTaskbar()) syncNativeTaskbar();
-  });
+  const game = playing();
+  if (dockGaming !== game) {
+    dockGaming = game;
+    dockWorkAreaHelper.stdin.write(`game:${game ? 1 : 0}\n`);
+  }
 }
-let dockWorkAreaHelper;
-function shouldReserveDockSpace() {
-  return process.platform === "win32" && !app.isQuitting && config.bottomPanel && !bottomAutoHides() &&
-    bottomReady && bottomPanel && !bottomPanel.isDestroyed();
+function desktopBarFlags() {
+  if (process.platform !== "win32" || app.isQuitting || !config.bottomPanel ||
+      !bottomReady || !bottomPanel || bottomPanel.isDestroyed()) return 0;
+  return (config.hideNativeTaskbar ? 1 : 0) | (!bottomAutoHides() ? 2 : 0);
 }
 function syncDockWorkArea() {
-  if (!shouldReserveDockSpace()) {
+  const flags = desktopBarFlags();
+  if (!flags) {
     if (dockWorkAreaHelper && !dockWorkAreaHelper.stdin.writableEnded) dockWorkAreaHelper.stdin.end();
     return;
   }
-  if (dockWorkAreaHelper) return;
+  if (dockWorkAreaHelper) {
+    if (!dockWorkAreaHelper.stdin.writableEnded && dockWorkAreaFlags !== flags) {
+      dockWorkAreaFlags = flags;
+      dockWorkAreaHelper.stdin.write(String(flags) + "\n");
+    }
+    syncWindowsKey();
+    return;
+  }
   const handle = bottomPanel.getNativeWindowHandle();
   const hwnd = handle.length === 8 ? handle.readBigUInt64LE().toString() : String(handle.readUInt32LE());
-  const helper = spawn("powershell.exe", [...PS, path.join(__dirname, "dock-work-area.ps1"), String(process.pid), hwnd], {
-    windowsHide: true, stdio: ["pipe", "ignore", "inherit"],
+  const helper = spawn("powershell.exe", [...PS, path.join(__dirname, "dock-work-area.ps1"), String(process.pid), hwnd, String(flags)], {
+    windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
   });
   dockWorkAreaHelper = helper;
+  dockWorkAreaFlags = flags;
+  dockWindowsKey = dockGaming = null;
   helper.stdin.on("error", () => {});
+  // the helper prints "start" when Win was pressed and released alone
+  lines(helper.stdout, line => {
+    const [kind, value] = line.trim().split(" ");
+    if (kind === "start") startFromWindowsKey();
+    else if (kind === "active" || kind === "flash") windowEvent(kind, value);
+  });
+  syncWindowsKey();
   helper.once("error", error => console.warn("dock-work-area", error.message));
   helper.once("close", () => {
     dockWorkAreaHelper = null;
-    if (helper.stdin.writableEnded && helper.exitCode === 0 && shouldReserveDockSpace()) syncDockWorkArea();
+    activeWindow = null;
+    flashingWindows.clear();
+    if (helper.stdin.writableEnded && helper.exitCode === 0 && desktopBarFlags()) syncDockWorkArea();
   });
 }
 function syncBottomPanel() {
-  syncNativeTaskbar();
   syncDockWorkArea();
-  if (!config.bottomPanel || (!config.bottomAlwaysOpen && hidePanelsForFullscreen())) {
+  if (!config.bottomPanel) {
+    bottomMenu?.close();
+    bottomReady = false;
+    if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.destroy();
+    bottomPanel = null;
+    return;
+  }
+  if (fullscreen || lastSystem?.exclusiveFullscreen) {
     bottomMenu?.close();
     if (bottomPanel?.isVisible()) bottomPanel.hide();
     return;
@@ -1765,6 +1820,214 @@ function openBottomMenu(view, anchor, target = null) {
   });
   popup.loadFile(page, { query: { view, ...(target && { title: target.title.slice(0, 150), pinned: String(!!target.pinKey), running: String(!!target.handle) }) } });
 }
+
+// ---- BayhanWinUİ Start menu ----
+// Windows shortcuts go through the dock helper, which is already running with the key code
+// compiled: a PowerShell start per click took a second or two, and a second click shut Start again.
+function pressWindowsKey(action) {
+  if (dockWorkAreaHelper && !dockWorkAreaHelper.stdin.writableEnded) {
+    dockWorkAreaHelper.stdin.write(`key:${action}\n`);
+    return Promise.resolve(true);
+  }
+  return runScript("bottom-panel.ps1", [action]);
+}
+let startWindow = null, startClosedAt = 0;
+let startEntries = new Map(), startAliases = new Map();
+function indexStartApps() {
+  startEntries = new Map();
+  startAliases = new Map();
+  for (const entry of appIndex) {
+    const id = startMenu.appId(entry);
+    if (!startEntries.has(id)) startEntries.set(id, entry);
+    // a pin saved before Get-StartApps answered carries the shortcut path
+    for (const alias of [entry.file && "app:" + entry.file, entry.appId && "app:" + entry.appId]) {
+      if (alias && !startAliases.has(alias)) startAliases.set(alias, id);
+    }
+  }
+}
+function startPinsNow(installedOnly) {
+  const saved = config.startPins ?? startMenu.suggestedPins(startMenu.appList(appIndex));
+  const pins = [];
+  for (const id of saved) {
+    const now = startAliases.get(id) || id;
+    if (!pins.includes(now) && (!installedOnly || startEntries.has(now))) pins.push(now);
+  }
+  return pins;
+}
+// files the Start menu may open or draw: recent files and search hits, by the id the page has
+let startFiles = new Map();
+function recentFiles(limit = 8) {
+  const out = [];
+  for (const { file: link, time } of startMenu.recentLinks(path.join(app.getPath("appData"), "Microsoft", "Windows", "Recent"))) {
+    let target = "";
+    try { target = shell.readShortcutLink(link).target; } catch { continue; }
+    try { if (!target || !fs.statSync(target).isFile()) continue; } catch { continue; }
+    if (out.some(item => startFiles.get(item.id) === target)) continue;
+    const id = "recent:" + out.length;
+    startFiles.set(id, target);
+    out.push(fileItem(id, target, time));
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+function fileItem(id, file, at = 0) {
+  return { id, name: path.basename(file), folder: path.basename(path.dirname(file)) || path.dirname(file), kind: "file", at, preview: icons.PREVIEW.test(file) };
+}
+function rememberApp(id) {
+  const next = startMenu.recordApp(config.startRecentApps, id);
+  if (next === config.startRecentApps) return;
+  config.startRecentApps = next;
+  saveConfig();
+}
+function startData() {
+  if (Date.now() - appIndexAt > 600000) refreshApps();
+  indexStartApps();
+  startFiles = new Map();
+  const apps = startMenu.appList(appIndex).map(item => ({ ...item, file: !!startEntries.get(item.id)?.file }));
+  const byId = new Map(apps.map(item => [item.id, item]));
+  const openedApps = [];
+  for (const { id, at } of config.startRecentApps) {
+    const item = byId.get(startAliases.get(id) || id);
+    if (item && !openedApps.some(other => other.id === item.id)) openedApps.push({ id: item.id, name: item.name, folder: "Uygulama", kind: "app", at });
+  }
+  const name = displayName();
+  return {
+    apps, pins: startPinsNow(true), recent: startMenu.mergeRecent(openedApps, recentFiles()),
+    user: { name, initial: name.charAt(0).toLocaleUpperCase("tr-TR") }, confirm: [...startMenu.CONFIRM],
+  };
+}
+function openStartMenu() {
+  if (startWindow && !startWindow.isDestroyed()) { startWindow.close(); return; }
+  if (Date.now() - startClosedAt < 300) return; // the click that closed it by taking focus away
+  bottomMenu?.close();
+  const work = targetDisplay().workArea;
+  const dock = bottomPanel && !bottomPanel.isDestroyed() && bottomPanel.isVisible() ? bottomPanel.getBounds() : null;
+  const popup = new BrowserWindow({
+    ...startMenu.placement(work, dock, 640, 690), frame: false, transparent: true, resizable: false,
+    movable: false, minimizable: false, maximizable: false, skipTaskbar: true, hasShadow: false, show: false,
+    title: "BayhanWinUİ | Başlat",
+    webPreferences: { preload: path.join(__dirname, "bottom-preload.js"), sandbox: true },
+  });
+  startWindow = popup;
+  const page = path.join(__dirname, "..", "renderer", "start-menu.html");
+  windowGuard.guard(popup, page);
+  popup.setAlwaysOnTop(true, "pop-up-menu");
+  popup.webContents.on("did-finish-load", () => sendBottomAppearance(popup));
+  popup.once("ready-to-show", () => {
+    popup.show();
+    popup.focus();
+    // opened from the Win key the focus can be refused: the dock helper hands it over
+    setTimeout(() => {
+      if (popup.isDestroyed() || popup.isFocused() || !dockWorkAreaHelper || dockWorkAreaHelper.stdin.writableEnded) return;
+      const handle = popup.getNativeWindowHandle();
+      dockWorkAreaHelper.stdin.write(`focus:${handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE()}\n`);
+    }, 60);
+  });
+  popup.on("blur", () => { if (!popup.isDestroyed()) popup.close(); });
+  popup.on("closed", () => {
+    if (startWindow === popup) startWindow = null;
+    startClosedAt = Date.now();
+  });
+  popup.loadFile(page).catch(error => console.warn("start menu", error.message));
+}
+function startFromWindowsKey() {
+  // over an exclusive fullscreen game our window can't show: let Windows have it
+  if (lastSystem?.exclusiveFullscreen) { pressWindowsKey("start"); return; }
+  openStartMenu();
+}
+ipcMain.handle("start-menu", async (event, action, value) => {
+  const popup = startWindow;
+  if (!popup || popup.isDestroyed() || event.sender !== popup.webContents) return false;
+  const entry = typeof value === "string" ? startEntries.get(startAliases.get(value) || value) : null;
+  const close = () => { if (!popup.isDestroyed()) popup.close(); };
+  switch (action) {
+    case "data": return startData();
+    case "icons": {
+      if (!Array.isArray(value)) return [];
+      return Promise.all(value.slice(0, 24).filter(id => typeof id === "string").map(async id => {
+        const app = startEntries.get(id), file = startFiles.get(id);
+        if (file) return { id, ...await icons.forFile(file) };
+        const icon = app ? (app.file && await icons.forNotification(app.file)) || (app.appId && await icons.forNotification(app.appId)) || "" : "";
+        return { id, icon, thumb: false };
+      }));
+    }
+    case "launch":
+      if (!entry) return false;
+      launchIndexedApp(entry);
+      rememberApp(startMenu.appId(entry));
+      close();
+      return true;
+    case "search": {
+      // files by name, like the notch search; the page lists the apps itself
+      if (typeof value !== "string" || !value.trim()) return [];
+      await freshFiles();
+      if (universalSearch.wantsPictures(value)) {
+        return (await newestPictures(12)).map(hit => { startFiles.set(hit.id, hit.path); return fileItem(hit.id, hit.path); });
+      }
+      const known = new Set(startFiles.values());
+      const recent = [...startFiles].filter(([id, file]) => id.startsWith("recent:") && universalSearch.score(value, path.basename(file)) > 0)
+        .map(([id, file]) => fileItem(id, file));
+      const found = universalSearch.rank(value, fileIndex, 10, 60).filter(hit => !known.has(hit.path)).map(hit => {
+        startFiles.set(hit.id, hit.path);
+        return fileItem(hit.id, hit.path);
+      });
+      return [...recent, ...found].slice(0, 8);
+    }
+    case "open-recent": {
+      const file = startFiles.get(value);
+      if (!file) return false;
+      close();
+      return (await shell.openPath(file)) === "";
+    }
+    case "toggle-pin":
+      if (!entry) return false;
+      config.startPins = startMenu.togglePin(startPinsNow(false), startMenu.appId(entry));
+      saveConfig();
+      return startPinsNow(true);
+    case "move-pin": {
+      if (typeof value?.id !== "string" || typeof value.anchor !== "string" || typeof value.after !== "boolean") return false;
+      config.startPins = startMenu.movePin(startPinsNow(false), value.id, value.anchor, value.after);
+      saveConfig();
+      return startPinsNow(true);
+    }
+    case "pin-dock": {
+      const pin = entry?.file && dockPins.makePin(entry.file, file => shell.readShortcutLink(file));
+      if (!pin) return false;
+      if (!config.dockPins.some(item => item.key === pin.key)) {
+        if (config.dockPins.length >= 32) return false;
+        config.dockPins = [...config.dockPins, pin];
+        saveConfig();
+        sendDockWindows();
+        refreshPinIcons();
+      }
+      return true;
+    }
+    case "location":
+      if (!entry?.file) return false;
+      shell.showItemInFolder(entry.file);
+      close();
+      return true;
+    case "power": {
+      const command = startMenu.POWER[value];
+      if (!command) return false;
+      close();
+      spawn(command[0], command[1], { detached: true, windowsHide: true })
+        .on("error", error => console.warn("power", error.message)).unref();
+      return true;
+    }
+    case "windows-start":
+      close();
+      return pressWindowsKey("start");
+    case "files":
+      close();
+      spawn("explorer.exe", [], { detached: true, windowsHide: true })
+        .on("error", error => console.warn("Dosya Gezgini", error.message)).unref();
+      return true;
+    case "settings": close(); openSettings(); return true;
+    case "close": close(); return true;
+    default: return false;
+  }
+});
 
 ipcMain.handle("bottom-panel", async (event, action, id) => {
   const fromMenu = event.sender === bottomMenu?.webContents;
@@ -1901,6 +2164,13 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       const target = dockWindows?.find(item => item.id === id?.id && item.handle === id.handle && /^\d+$/.test(item.handle));
       return target ? runScript("bottom-panel.ps1", ["activate", String(target.id), target.handle]) : false;
     }
+    case "new-instance": {
+      // middle click: another window of the app, like the Windows taskbar
+      const target = dockEntries().find(item => id?.pinKey ? item.pinKey === id.pinKey : item.id === id?.id && item.handle === id.handle);
+      const pin = target?.pinKey && config.dockPins.find(item => item.key === target.pinKey);
+      const file = pin ? pin.link || pin.target : target?.path;
+      return !!file && (await shell.openPath(file)) === "";
+    }
     case "dock-width": {
       if (fromMenu || !["preview", "save", "reset", "cancel"].includes(id?.mode)) return false;
       if (id.mode === "cancel") {
@@ -1927,12 +2197,15 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       if (bottomExpanded !== id) { bottomExpanded = id; placeBottomPanel(); }
       return true;
     case "start":
+      if (config.startMenu === "windows") return pressWindowsKey("start");
+      openStartMenu();
+      return true;
     case "taskview":
     case "desktop":
     case "widgets":
     case "quick":
     case "notifications":
-      return runScript("bottom-panel.ps1", [action]);
+      return pressWindowsKey(action);
     case "capabilities": return { widgets: Number(os.release().split(".")[2]) >= 22000 };
     case "search": openSearch(); return true;
     case "settings": openSettings(); return true;
@@ -1955,8 +2228,25 @@ function sendBottomMedia() {
   }
 }
 const pinIcons = new Map();
+// the window in front and the ones flashing for attention, from the dock helper's shell hook
+let activeWindow = null;
+const flashingWindows = new Set();
+function windowEvent(kind, handle) {
+  if (!/^\d+$/.test(handle || "")) return;
+  if (kind === "active") {
+    activeWindow = handle;
+    flashingWindows.delete(handle);
+  } else if (handle !== activeWindow) flashingWindows.add(handle);
+  sendDockWindows();
+}
 function dockEntries() {
-  return dockPins.combine(config.dockPins, dockWindows || [], pinIcons);
+  const open = new Set((dockWindows || []).map(item => item.handle));
+  for (const handle of flashingWindows) if (!open.has(handle)) flashingWindows.delete(handle);
+  // without the helper (auto-hidden dock, Windows taskbar kept) the system watcher's foreground process stands in
+  const active = window => activeWindow ? window.handle === activeWindow : window.id === lastSystem?.fgPid;
+  return dockPins.group(dockPins.combine(config.dockPins, dockWindows || [], pinIcons)).map(item => ({
+    ...item, active: item.windows.some(active), attention: item.windows.some(window => flashingWindows.has(window.handle)),
+  }));
 }
 function sendDockWindows() {
   if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", dockEntries());
@@ -1987,7 +2277,7 @@ async function decorateWindows(list) {
     icons.set(key, promise);
     promise.then(icon => { if (!icon && icons.get(key) === promise) icons.delete(key); });
   }
-  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, path: item.path, icon: await icons.get(keyFor(item)) || "" })));
+  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, path: item.path, name: item.name, icon: await icons.get(keyFor(item)) || "" })));
 }
 async function updateDockWindows(line) {
   let list;
@@ -1999,7 +2289,7 @@ async function updateDockWindows(line) {
     dockWindows = entries;
     sendDockWindows();
   };
-  publish(list.map(({ id, title, handle, path }) => ({ id, title, handle, path, icon: existingIcons.get(id + ":" + handle) || "" })));
+  publish(list.map(({ id, title, handle, path, name }) => ({ id, title, handle, path, name, icon: existingIcons.get(id + ":" + handle) || "" })));
   if (!list.length) return;
   try {
     const entries = await decorateWindows(list);
@@ -2055,7 +2345,7 @@ function syncNotificationDrawer(active) {
   const remaining = drawerNotificationUntil - Date.now();
   if (!active) {
     drawerHideTimer = setTimeout(() => {
-      if (!notchRequestsDrawer && !drawerHovered && Date.now() >= drawerNotificationUntil && notificationDrawer?.isVisible()) notificationDrawer.hide();
+      if (!notchRequestsDrawer && !drawerHovered && Date.now() >= drawerNotificationUntil && notificationDrawer?.isVisible()) notificationDrawer.close();
     }, Math.max(1000, remaining));
     if (remaining <= 0) return;
   }
@@ -2082,7 +2372,7 @@ function syncNotificationDrawer(active) {
     if ((notchRequestsDrawer && win?.isVisible()) || Date.now() < drawerNotificationUntil) {
       sendDrawerData();
       drawerWindow.showInactive();
-    }
+    } else drawerWindow.close();
   });
   drawerWindow.on("closed", () => { if (notificationDrawer === drawerWindow) { notificationDrawer = null; drawerHovered = false; } });
   drawerWindow.loadFile(page);
@@ -2119,7 +2409,7 @@ ipcMain.on("drawer-action", (event, action, id) => {
   sendDrawerData();
   if (!notificationHistory.length && notificationDrawer?.isVisible()) {
     drawerHovered = false;
-    notificationDrawer.hide();
+    notificationDrawer.close();
   }
 });
 
