@@ -10,7 +10,11 @@ Güncellemek için çalışan BayhanWinUİ’yi kapat, yeni ZIP’i ayrı bir kl
 
 - Alt panelden uygulama ve dosya arayabilir, açık uygulamalara geçebilir, sağ tıklayıp pencerelerini kapatabilirsin.
 - Üst panelde müzik, pano, dosyalar ve hatırlatıcılar var.
-- Başlat düğmesi Windows menüsünü açar. Bildirimler ekranın sağ ortasında görünür.
+- Başlat düğmesi ve Win tuşu BayhanWinUİ Başlat menüsünü açar: sabitlenmiş uygulamalar, tüm uygulamalar, son açılanlar, dosya ve resim araması, güç seçenekleri. İstersen Ayarlar'dan Windows Başlat'a geri dönebilirsin.
+- Alt çubukta öndeki uygulama belli olur, aynı uygulamanın pencereleri tek düğmede toplanır, dikkat isteyen pencereler turuncu yanar. Orta tık yeni pencere açar.
+- Aramada "resim" ya da "foto" yazınca en yeni resimler önizlemeleriyle gelir.
+- Oyun ve tam ekran sırasında klavye kancası ve arka plan taramaları durur.
+- Bildirimler ekranın sağ ortasında görünür.
 - Saatin konumunu, pil göstergesini ve düz renk temasını Ayarlar'dan seçebilirsin.
 
 Kaynaktan çalıştırmak için Node.js 22 veya üzeriyle `npm ci` ve `npm start` komutlarını kullan.
