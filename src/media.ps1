@@ -2,6 +2,8 @@
 #   media.ps1 watch          -> prints one JSON line per second
 #   media.ps1 <command>      -> toggle | next | prev, then exits
 #   media.ps1 seek <seconds>
+#   media.ps1 serve          -> stays running and reads "<command> [seconds] [player id]" lines from stdin,
+#                               so a button press doesn't wait for PowerShell and WinRT to start
 param([string]$Mode = "watch", [double]$Arg = 0)
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -68,16 +70,47 @@ public static class Win {
   exit
 }
 
-if ($Mode -ne "watch") {
-  $s = Get-Player
-  if ($s) {
-    switch ($Mode) {
-      "toggle" { Await ($s.TryTogglePlayPauseAsync()) ([bool]) | Out-Null }
-      "next"   { Await ($s.TrySkipNextAsync()) ([bool]) | Out-Null }
-      "prev"   { Await ($s.TrySkipPreviousAsync()) ([bool]) | Out-Null }
-      "seek"   { Await ($s.TryChangePlaybackPositionAsync([long]($Arg * 10000000))) ([bool]) | Out-Null }
-    }
+# the player the notch shows, by its id; Get-Player's pick when it is gone
+function Find-Player([string]$id) {
+  if ($id) {
+    $s = $mgr.GetSessions() | Where-Object { $_.SourceAppUserModelId -eq $id } | Select-Object -First 1
+    if ($s) { return $s }
   }
+  Get-Player
+}
+# a player without next/previous (a single browser video) skips 10 s within the video instead
+function Invoke-Media($s, [string]$cmd, [double]$sec) {
+  if (-not $s) { return }
+  $c = $s.GetPlaybackInfo().Controls
+  if ($cmd -in "next", "prev") {
+    $can = if ($cmd -eq "next") { $c.IsNextEnabled } else { $c.IsPreviousEnabled }
+    $tl = $s.GetTimelineProperties()
+    if (-not $can -and $c.IsPlaybackPositionEnabled -and $tl.EndTime.TotalSeconds -gt 0) {
+      $pos = $tl.Position.TotalSeconds
+      if ($s.GetPlaybackInfo().PlaybackStatus -eq 4) { $pos += ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalSeconds }
+      $step = if ($cmd -eq "next") { 10 } else { -10 }
+      $sec = [Math]::Max(0, [Math]::Min($tl.EndTime.TotalSeconds, $pos + $step))
+      $cmd = "seek"
+    } elseif (-not $can) { return } # no track list and no timeline (Firefox at times): nothing to do
+  }
+  switch ($cmd) {
+    "toggle" { Await ($s.TryTogglePlayPauseAsync()) ([bool]) | Out-Null }
+    "next"   { Await ($s.TrySkipNextAsync()) ([bool]) | Out-Null }
+    "prev"   { Await ($s.TrySkipPreviousAsync()) ([bool]) | Out-Null }
+    "seek"   { Await ($s.TryChangePlaybackPositionAsync([long]($sec * 10000000))) ([bool]) | Out-Null }
+  }
+}
+if ($Mode -eq "serve") {
+  while ($null -ne ($line = [Console]::In.ReadLine())) {
+    $parts = $line.Trim() -split ' ', 3
+    $sec = 0.0
+    [void][double]::TryParse([string]$parts[1], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$sec)
+    Invoke-Media (Find-Player ([string]$parts[2])) $parts[0] $sec
+  }
+  exit
+}
+if ($Mode -ne "watch") {
+  Invoke-Media (Get-Player) $Mode $Arg
   exit
 }
 
@@ -113,6 +146,9 @@ while ($true) {
       updated  = $tl.LastUpdatedTime.ToUnixTimeMilliseconds()
       art      = $art
       source   = $s.SourceAppUserModelId
+      canNext  = [bool]$s.GetPlaybackInfo().Controls.IsNextEnabled
+      canPrev  = [bool]$s.GetPlaybackInfo().Controls.IsPreviousEnabled
+      canSeek  = [bool]($s.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled -and $tl.EndTime.TotalSeconds -gt 0)
     }
     Write-Output ($out | ConvertTo-Json -Compress)
   }

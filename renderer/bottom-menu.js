@@ -14,9 +14,27 @@ for (const button of activePanel.querySelectorAll("[data-action]")) {
     if (view === "application" && !done) document.querySelector("#application-status").textContent = "Pencere artık açık değil veya işlem tamamlanamadı.";
   };
 }
+function showVolume(vol) {
+  const slider = document.querySelector("#sound-volume");
+  slider.disabled = false;
+  slider.dataset.known = "true";
+  slider.value = Math.round(vol * 100);
+  document.querySelector("#volume-value").value = "%" + slider.value;
+}
 if (audio) {
+  let shown = false;
+  function draw(devices) {
+    shown = true;
+    for (const [flow, select] of selects.entries()) {
+      const options = devices.filter(device => device.flow === flow);
+      select.replaceChildren(...options.map(device => new Option(device.title, device.id, false, device.selected)));
+      if (!options.length) select.add(new Option("Aygıt bulunamadı"));
+      select.disabled = options.length < 2;
+    }
+  }
   async function refresh(action, id) {
-    for (const select of selects) select.disabled = true;
+    // a fresh list in the background leaves the last known one usable; a change locks it until done
+    if (action === "audio-select" || !shown) for (const select of selects) select.disabled = true;
     status.textContent = action === "audio-select" ? "Değiştiriliyor…" : "";
     const devices = await bar.action(action, id).catch(() => null);
     if (!Array.isArray(devices)) {
@@ -24,16 +42,14 @@ if (audio) {
       for (const select of selects) select.disabled = select.options.length <= 1;
       return;
     }
-    for (const [flow, select] of selects.entries()) {
-      const options = devices.filter(device => device.flow === flow);
-      select.replaceChildren(...options.map(device => new Option(device.title, device.id, false, device.selected)));
-      if (!options.length) select.add(new Option("Aygıt bulunamadı"));
-      select.disabled = options.length < 2;
-    }
+    if (action === "audio-select" || !selects.some(select => select.matches(":focus"))) draw(devices);
     status.textContent = action === "audio-select" ? "Varsayılan aygıt değiştirildi." : "";
   }
   for (const select of selects) select.onchange = () => refresh("audio-select", select.value);
-  refresh("audio-list");
+  bar.action("audio-cached").then(cache => {
+    if (Array.isArray(cache?.devices) && !shown) draw(cache.devices);
+    if (Number.isFinite(cache?.vol)) showVolume(cache.vol);
+  }).finally(() => refresh("audio-list"));
 } else if (view === "context" || view === "application") {
   if (view === "context") {
     bar.action("capabilities").then(capabilities => { document.querySelector("#windows-widgets").hidden = !capabilities?.widgets; });
@@ -68,10 +84,9 @@ if (audio) {
     const version = ++request;
     const state = await bar.action("audio-volume", level).catch(() => null);
     if (version !== request) return;
-    slider.disabled = !Number.isFinite(state?.vol);
-    if (slider.disabled) return;
-    slider.value = Math.round(state.vol * 100);
-    display.value = "%" + slider.value;
+    if (!Number.isFinite(state?.vol)) { slider.disabled = slider.dataset.known !== "true"; return; }
+    if (level === undefined && document.activeElement === slider) return;
+    showVolume(state.vol);
   }
   slider.oninput = () => { display.value = "%" + slider.value; };
   slider.onchange = () => {
@@ -93,8 +108,33 @@ if (view === "tray") {
   const action = name => { if (selected) bar.action(name, selected.id); };
   document.querySelector("#tray-open").onclick = () => action("background-open");
   document.querySelector("#tray-location").onclick = () => action("background-location");
+  // close asks the app to quit; an app that ignores that gets a second, forced try only on another click
+  const closeButton = document.querySelector("#tray-close");
+  closeButton.onclick = async () => {
+    if (!selected) return;
+    const item = selected, button = list.querySelector('[aria-pressed="true"]');
+    const force = closeButton.dataset.force === item.id + "";
+    closeButton.disabled = true;
+    feedback.textContent = force ? item.title + " zorla kapatılıyor…" : item.title + " kapatılıyor…";
+    const result = await bar.action("background-close", { id: item.id, force }).catch(() => "running");
+    closeButton.disabled = false;
+    if (result === "running") {
+      closeButton.dataset.force = item.id + "";
+      closeButton.textContent = "Zorla kapat";
+      feedback.textContent = item.title + " kapanmadı. Kaydedilmemiş işi gidebilir.";
+    } else {
+      button?.remove();
+      selected = null;
+      actions.hidden = true;
+      feedback.textContent = item.title + (result === "gone" ? " artık çalışmıyor." : " kapatıldı.");
+      if (!list.children.length) feedback.textContent += " Başka arka plan simgesi yok.";
+    }
+    fitTray();
+  };
   function showActions(item, button) {
     selected = item;
+    delete closeButton.dataset.force;
+    closeButton.textContent = "Kapat";
     for (const icon of list.querySelectorAll("button")) icon.setAttribute("aria-pressed", String(icon === button));
     actions.hidden = false;
     feedback.textContent = item.title;
@@ -103,7 +143,7 @@ if (view === "tray") {
   }
   function fitTray() {
     const height = Math.ceil(activePanel.getBoundingClientRect().height) + 22;
-    bar.action("tray-size", Math.max(80, Math.min(230, height)));
+    bar.action("tray-size", Math.max(80, Math.min(280, height)));
   }
   feedback.textContent = "Yükleniyor…";
   fitTray();

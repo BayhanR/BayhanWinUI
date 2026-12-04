@@ -6,7 +6,7 @@ const vm = require("vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../renderer/notch.js"), "utf8");
 const between = (a, b) => { const s = source.indexOf(a); return source.slice(s, source.indexOf(b, s)); };
-const piece = between("window.bridge.onToggle(", "// open briefly") + between("// ---- toasts", '$("notch").querySelector(".toastv")');
+const piece = between("window.bridge.onToggle(", "// agent and build news") + between("// ---- toasts", '$("notch").querySelector(".toastv")');
 
 // the real toast queue and hotkey handler, with a controlled clock
 function setup() {
@@ -19,6 +19,7 @@ function setup() {
     notch: {
       classList: {
         contains: c => classes.has(c), add: c => classes.add(c), remove: c => classes.delete(c),
+        toggle: (c, on) => on ? classes.add(c) : classes.delete(c),
       },
       style: { setProperty() {} }, querySelector: () => el(),
     },

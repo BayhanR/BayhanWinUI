@@ -95,6 +95,21 @@ function Captures {
   , @($out)
 }
 
+# the connection the PC is on: a wired adapter with a gateway wins over Wi-Fi; VPN and virtual
+# adapters (Hyper-V, WARP, VirtualBox) are left out. Read every five seconds: it takes a few ms.
+function Network {
+  $wired = $false; $wireless = $false
+  foreach ($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+    if ($n.OperationalStatus -ne 'Up') { continue }
+    if ($n.Description -match 'Virtual|Hyper-V|VPN|WARP|TAP|Loopback|VMware|VirtualBox|WireGuard|Tunnel') { continue }
+    if (-not @($n.GetIPProperties().GatewayAddresses | Where-Object { -not $_.Address.Equals([System.Net.IPAddress]::Any) }).Count) { continue }
+    if ($n.NetworkInterfaceType -eq 'Wireless80211') { $wireless = $true }
+    elseif ($n.NetworkInterfaceType -in 'Ethernet','GigabitEthernet','FastEthernetT','FastEthernetFx','Ethernet3Megabit') { $wired = $true }
+  }
+  if ($wired) { 'ethernet' } elseif ($wireless) { 'wifi' } else { 'none' }
+}
+$net = Network
+
 $last = ""; $lastWindows = ""; $windowTick = 0
 $fsPrev = $false; $fsStable = $false
 while ($true) {
@@ -104,6 +119,7 @@ while ($true) {
     if ($windows -ne $lastWindows) { $lastWindows = $windows; Write-Output ("WINDOWS " + $windows) }
   }
   $windowTick++
+  if ($windowTick % 5 -eq 0 -and -not $fsStable) { $net = Network }
   $fsPid = [Fg]::Fullscreen()
   $foreground = Get-Process -Id ([Fg]::ForegroundPid()) -ErrorAction SilentlyContinue
   $own = $fsPid -and ($foreground.ProcessName -in 'electron','islet','BayhanWinUI')
@@ -123,6 +139,7 @@ while ($true) {
     app        = ([string]$foreground.ProcessName).ToLower()
     fgPid      = [int]$foreground.Id
     fgPath     = [string]$foreground.Path
+    net        = $net
     fgCenter   = if ($fsNow) { ,([Fg]::ForegroundCenter()) }
   }
   $json = $state | ConvertTo-Json -Compress

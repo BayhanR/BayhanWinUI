@@ -174,7 +174,16 @@ for (const button of bar.querySelectorAll("[data-action]")) {
     const rect = button.getBoundingClientRect();
     return api.action(name, rect.x + rect.width / 2);
   };
-  button.onclick = invoke;
+  // hidden icons: one click opens our list, a double click Windows' own overflow with the apps' real menus
+  if (name === "tray") {
+    let single;
+    button.onclick = event => {
+      clearTimeout(single);
+      if (event.detail <= 0) invoke();
+      else if (event.detail === 1) single = setTimeout(invoke, 280);
+    };
+    button.ondblclick = () => { clearTimeout(single); api.action("native-tray"); };
+  } else button.onclick = invoke;
 }
 api.onAppearance(({theme, motion, clockPanel, collapsed}) => {
   document.documentElement.dataset.theme = theme;
@@ -192,6 +201,19 @@ api.onMedia(({active, playing}) => {
   button.setAttribute("aria-label", playing ? "Duraklat" : "Oynat");
   button.querySelector("path").setAttribute("d", playing ? "M9 6v12m6-12v12" : "M9 6v12l10-6z");
   measure();
+});
+// the quick settings button shows how the PC is connected
+const NETWORK = {
+  wifi: ["M3 9a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 3a5 5 0 0 1 6 0m-3 3h.01", "Wi-Fi"],
+  ethernet: ["M7 4h10v7H7zM9 4v3m3-3v3m3-3v3M12 11v4M5 15h14v5H5z", "Ethernet"],
+  none: ["M3 9a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-3 6h.01M4 4l16 16", "bağlantı yok"],
+};
+api.onNetwork(kind => {
+  const [shape, name] = NETWORK[kind] || NETWORK.wifi;
+  const button = document.querySelector('[data-action="quick"]');
+  button.querySelector("path").setAttribute("d", shape);
+  button.title = `Hızlı ayarlar · ${name}`;
+  button.setAttribute("aria-label", button.title);
 });
 let receivedWindows = false;
 api.onWindows(list => { receivedWindows = true; drawWindows(list); });
@@ -230,4 +252,84 @@ grip.addEventListener("keydown", event => {
   event.preventDefault();
   if (event.key === "Home") api.action("dock-width", { mode: "reset" });
   else api.action("dock-width", { mode: "save", width: innerWidth + (event.key === "ArrowRight" ? 30 : -30) });
+});
+
+// ---- Magnifying icons ----
+// App icons near the pointer grow from their base. They stay in their slots: pushing neighbours
+// aside ran the last ones off the end of the strip, and at this size two grown icons still fit; a press squeezes the icon a little, and on leaving they spring back. Start, search and
+// the tray stay still. The loop only runs while the pointer is on the bar or the icons are still
+// settling, so a quiet dock costs nothing.
+const goo = { on: false, x: null, pressed: null, frame: 0, items: [] };
+const SPREAD = 44, GROW = 0.28;
+function gooMeasure() {
+  goo.items = [...appList.querySelectorAll(".window")].map(button => {
+    const old = goo.items.find(item => item.button === button);
+    const rect = button.getBoundingClientRect();
+    const center = rect.left + rect.width / 2;
+    return old ? Object.assign(old, { center }) : { button, center, s: spring(1) };
+  });
+}
+function spring(x) { return { x, v: 0 }; }
+function step(s, target, k, damping) {
+  s.v = (s.v + (target - s.x) * k) * damping;
+  s.x += s.v;
+  if (Math.abs(s.v) > 0.0005 || Math.abs(target - s.x) > 0.0005) return true;
+  s.x = target;
+  return false;
+}
+function gooFrame() {
+  goo.frame = 0;
+  let moving = false;
+  for (const item of goo.items) {
+    let target = 1;
+    if (goo.x !== null) {
+      const d = goo.x - item.center;
+      target = (1 + GROW * Math.exp(-(d * d) / (2 * SPREAD * SPREAD))) * (goo.pressed === item.button ? 0.9 : 1);
+    }
+    if (step(item.s, target, 0.24, 0.62)) moving = true;
+  }
+  for (const item of goo.items) {
+    item.button.style.zIndex = item.s.x > 1.01 ? String(Math.round(item.s.x * 100)) : "";
+    const icon = item.button.firstElementChild;
+    if (icon) {
+      icon.classList.add("goo");
+      icon.style.transform = item.s.x === 1 ? "" : `scale(${item.s.x.toFixed(4)})`;
+    }
+  }
+  if (moving || goo.x !== null) goo.frame = requestAnimationFrame(gooFrame);
+}
+function gooRest() {
+  for (const item of goo.items) {
+    item.s = spring(1);
+    item.button.style.zIndex = "";
+    const icon = item.button.firstElementChild;
+    if (icon) icon.style.transform = "";
+  }
+}
+function gooKick() { if (!goo.frame) goo.frame = requestAnimationFrame(gooFrame); }
+function gooEnabled() {
+  return goo.on && document.documentElement.dataset.collapsed !== "true" &&
+    document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+bar.addEventListener("pointermove", event => {
+  if (!gooEnabled() || resizeDrag) return;
+  if (goo.x === null) gooMeasure();
+  goo.x = event.clientX;
+  gooKick();
+});
+bar.addEventListener("pointerleave", () => { goo.x = null; goo.pressed = null; if (goo.items.length) gooKick(); });
+bar.addEventListener("pointerdown", event => {
+  if (!gooEnabled() || event.button !== 0) return;
+  goo.pressed = goo.items.find(item => item.button.contains(event.target))?.button || null;
+  gooKick();
+});
+addEventListener("pointerup", () => { if (goo.pressed) { goo.pressed = null; gooKick(); } });
+// the strip scrolls and redraws: measure again on the next move
+appList.addEventListener("scroll", () => { if (goo.x !== null) gooMeasure(); }, { passive: true });
+new MutationObserver(() => { if (goo.x !== null) gooMeasure(); }).observe(appList, { childList: true });
+api.onAppearance(({dockStyle, magnify}) => {
+  document.documentElement.dataset.dockStyle = dockStyle === "flat" ? "flat" : "glass";
+  goo.on = magnify !== false;
+  bar.classList.toggle("magnify", goo.on);
+  if (!gooEnabled()) { goo.x = null; cancelAnimationFrame(goo.frame); goo.frame = 0; gooRest(); }
 });

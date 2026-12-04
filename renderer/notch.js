@@ -104,12 +104,12 @@ window.bridge.onToggle(() => {
   else setOpen(true);
 });
 
-// open briefly on its own (new song, Claude needs you), unless hidden or already in use
-function peek(ms) {
-  if (notch.classList.contains("hidden") || hovering) return;
-  setOpen(true);
-  clearTimeout(hoverTimer);
-  hoverTimer = setTimeout(() => { if (!hovering && !perms.length) setOpen(false); }, ms);
+// agent and build news show as a pop-up the size of the news, like a notification; clicking it
+// opens the whole notch. Only a permission question opens it fully by itself.
+const AGENT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></svg>';
+function notice(app, title, body, color = "#c96f4a") {
+  if (notch.classList.contains("open")) return; // already in view
+  toast({ app, title, body, svg: AGENT_SVG, color, expand: true, ms: 4500 });
 }
 
 // ---- toasts: notifications, battery, timer; one at a time ----
@@ -119,11 +119,13 @@ const toasts = [];
 let toastBusy = false;
 let lastToastAt = 0, quietSince = 0;
 function toast(t) {
-  if (!t.hud) lastToastAt = Date.now();
-  if (t.hud) {
-    // the HUD follows the key presses: queued ones are stale, and a HUD already on screen is redrawn in place
-    for (let i = toasts.length - 1; i >= 0; i--) if (toasts[i].hud) toasts.splice(i, 1);
-    if (current?.hud) { toasts.unshift(t); clearTimeout(toastTimer); nextToast(); return; }
+  if (!t.hud && !t.song) lastToastAt = Date.now();
+  if (t.hud || t.song) {
+    // the HUD follows the key presses and the song card the player: queued ones are stale,
+    // and one already on screen is redrawn in place
+    const kind = t.hud ? "hud" : "song";
+    for (let i = toasts.length - 1; i >= 0; i--) if (toasts[i][kind]) toasts.splice(i, 1);
+    if (current?.[kind]) { toasts.unshift(t); clearTimeout(toastTimer); nextToast(); return; }
   }
   toasts.push(t);
   if (notch.classList.contains("hidden") && toasts.length > HIDDEN_BACKLOG) toasts.shift();
@@ -138,9 +140,14 @@ function nextToast() {
   if (t.svg) { // our own inline icon, never message text
     badge.innerHTML = t.svg;
     badge.style.background = t.color || "";
+  } else if (t.icon && t.song && badge.firstElementChild?.tagName === "IMG" && current?.song) {
+    swapCover(badge.firstElementChild, t.icon, t.dir || 0); // the next song while the card is up
   } else if (t.icon) {
-    badge.replaceChildren(Object.assign(document.createElement("img"), { src: t.icon, alt: "" }));
+    // a new song starts on the last cover and turns it over once the card is open
+    const img = Object.assign(document.createElement("img"), { src: t.from || t.icon, alt: "" });
+    badge.replaceChildren(img);
     badge.style.background = "transparent";
+    if (t.from) setTimeout(() => swapCover(img, t.icon, t.dir || 0), 160);
   } else {
     badge.textContent = t.badge || (t.app || "?")[0].toUpperCase();
     badge.style.background = t.color || "";
@@ -161,6 +168,7 @@ function nextToast() {
   // The copy area caps its own height. The footer always fits below it.
   notch.style.setProperty("--toast-h", Math.max(62, notch.querySelector(".tmeta").scrollHeight + 20) + "px");
   copy.tabIndex = copy.scrollHeight > copy.clientHeight ? 0 : -1;
+  notch.classList.toggle("song-toast", !!t.song);
   notch.classList.add("toast");
   current = t;
   const end = () => {
@@ -180,6 +188,7 @@ function endToast() {
 $("notch").querySelector(".toastv").addEventListener("click", event => {
   const copy = event.target.closest(".tcopy");
   if (copy && (copy.scrollHeight > copy.clientHeight || window.getSelection()?.toString())) return;
+  if (current?.expand) { endToast(); setOpen(true); holdOpen(4000); return; }
   if (current?.update) window.bridge.installUpdate();
   else if (current?.link) window.bridge.joinMeeting(current.link);
   else if (current?.open) window.bridge.openLink(current.open);
@@ -374,8 +383,17 @@ $("volArea").onkeydown = e => {
 };
 $("volArea").onfocus = () => { if (canChangeVolume()) window.bridge.volume(0); }; // reads the current level
 $("play").onclick = () => { window.bridge.control("toggle"); if (track) { track.playing = !track.playing; render(); } };
-$("next").onclick = () => window.bridge.control("next");
-$("prev").onclick = () => window.bridge.control("prev");
+// which way the user skipped, for a few seconds: the cover and title move that way
+let skip = { dir: 0, at: 0 };
+function skipTo(dir) {
+  skip = { dir, at: Date.now() };
+  window.bridge.control(dir > 0 ? "next" : "prev");
+  if (!motionOff()) $(dir > 0 ? "next" : "prev").querySelector("svg").animate(
+    [{ transform: "translateX(0)" }, { transform: `translateX(${dir * 5}px)` }, { transform: "translateX(0)" }],
+    { duration: 260, easing: "cubic-bezier(.3,.7,.4,1)" });
+}
+$("next").onclick = () => skipTo(1);
+$("prev").onclick = () => skipTo(-1);
 let likeFlashUntil = 0;
 $("like").onclick = () => {
   if (!(extras.connected && extras.liked)) likedAt = Date.now(); // liking, not unliking
@@ -393,7 +411,7 @@ window.bridge.onVolume(v => { volume = v; volShownUntil = Date.now() + 1500; ren
 window.bridge.onSpotifyIcon(src => { src ? ($("spIcon").src = src) : $("spIcon").removeAttribute("src"); });
 window.bridge.onSpotifyExtras(d => { extras = d; render(); });
 
-let lastSongKey = null, mediaGraceUntil = 0;
+let lastSongKey = null, mediaGraceUntil = 0, wasPlaying = null, stopTimer;
 window.bridge.onMedia(d => {
   const hadTrack = !!track;
   if (!d.playing || track?.source !== d.source) clearWave();
@@ -402,11 +420,50 @@ window.bridge.onMedia(d => {
   const changed = songKey && lastSongKey && songKey !== lastSongKey;
   if (songKey) lastSongKey = songKey;
   if (changed || (hadTrack && !track)) mediaGraceUntil = Date.now() + 8000;
+  // music that stops says so in the closed notch, once it has stayed stopped for a moment
+  // (players report "paused" for an instant between songs)
+  if (wasPlaying && (!track || (!track.playing && !changed))) {
+    const cover = lastArt, name = wasPlaying;
+    clearTimeout(stopTimer);
+    stopTimer = setTimeout(() => {
+      if (track?.playing || notch.classList.contains("open") || notch.classList.contains("hidden")) return;
+      toast({ song: true, icon: cover || undefined, svg: cover ? undefined : MUSIC_SVG, color: "#3a3a3c",
+        app: track ? "Duraklatıldı" : "Müzik durdu", title: name.title, body: name.artist || "", ms: 2600, expand: !!track });
+    }, 1200);
+  }
+  if (track?.playing) clearTimeout(stopTimer);
+  wasPlaying = track?.playing ? { title: track.title, artist: track.artist } : null;
+  // a single browser video has no next / previous track: the buttons skip 10 s in it instead
+  // and with neither (Firefox gives no timeline at times) they are switched off
+  const label = (id, can, track, seconds) => {
+    const b = $(id);
+    b.disabled = !!d.active && !can && d.canSeek === false;
+    b.title = b.disabled ? "Bu oynatıcı atlamaya izin vermiyor" : can ? track : seconds;
+    b.setAttribute("aria-label", b.title);
+  };
+  label("next", d.canNext !== false, "Sonraki parça", "10 sn ileri");
+  label("prev", d.canPrev !== false, "Önceki parça", "10 sn geri");
   const art = track?.art || null;
+  const dir = Date.now() - skip.at < 4000 ? skip.dir : 0;
+  if (changed) {
+    if (dir && !motionOff()) for (const el of [$("title"), $("artist")]) el.animate(
+      [{ opacity: 0, transform: `translateX(${dir * 14}px)` }, { opacity: 1, transform: "none" }],
+      { duration: 280, easing: "cubic-bezier(.2,.8,.3,1)" });
+    // the closed notch grows just enough for the song, like a notification; the whole panel stays shut
+    if (!notch.classList.contains("open") && !notch.classList.contains("hidden") && document.visibilityState === "visible") {
+      toast({ song: true, icon: art || undefined, svg: art ? undefined : MUSIC_SVG, color: "#3a3a3c", app: track.source ? playerName(track.source) : "Şimdi çalıyor",
+        title: track.title, body: track.artist || "", ms: 3200, expand: true, dir, from: lastArt && lastArt !== art ? lastArt : undefined });
+    }
+  }
   if (art !== lastArt) {
     // a song or player without a cover, or nothing playing: don't keep the last cover
+    const had = lastArt;
     lastArt = art;
-    document.querySelectorAll(".art").forEach(a => art ? (a.src = art) : a.removeAttribute("src"));
+    document.querySelectorAll(".art").forEach(a => {
+      if (!art) a.removeAttribute("src");
+      else if (had && !a.classList.contains("bg")) swapCover(a, art, dir);
+      else a.src = art;
+    });
     if (art) accentFrom(art);
     else {
       accentRequest++; // the cover still loading no longer applies
@@ -415,6 +472,33 @@ window.bridge.onMedia(d => {
   }
   render();
 });
+
+const MUSIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12M9 9l11-2"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>';
+function motionOff() {
+  return document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function playerName(source) {
+  const s = String(source);
+  return /spotify/i.test(s) ? "Spotify" : /chrome/i.test(s) ? "Chrome" : /edge/i.test(s) ? "Edge" : /firefox/i.test(s) ? "Firefox" : "Şimdi çalıyor";
+}
+// a cover changes like a card being turned: the old one folds away and the new one unfolds.
+// Skipping turns it sideways in the direction of the skip; a song that just ended flips it over.
+function swapCover(img, src, dir) {
+  if (motionOff() || !img.isConnected || img.offsetParent === null) { img.src = src; return; }
+  const token = img.dataset.swap = String(Number(img.dataset.swap || 0) + 1);
+  img.getAnimations().forEach(a => a.cancel());
+  const away = dir ? `perspective(300px) translateX(${-dir * 35}%) rotateY(${dir * 75}deg) scale(.8)` : "perspective(300px) rotateX(-88deg) scale(.9)";
+  const back = dir ? `perspective(300px) translateX(${dir * 35}%) rotateY(${-dir * 75}deg) scale(.8)` : "perspective(300px) rotateX(88deg) scale(.9)";
+  img.animate([{ transform: "none", opacity: 1 }, { transform: away, opacity: .2 }], { duration: 170, easing: "cubic-bezier(.5,0,.9,.5)", fill: "forwards" })
+    .finished.then(async () => {
+      if (img.dataset.swap !== token) return;
+      img.src = src;
+      await img.decode().catch(() => {});
+      if (img.dataset.swap !== token) return;
+      img.getAnimations().forEach(a => a.cancel());
+      img.animate([{ transform: back, opacity: .2 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.2,.9,.3,1.18)" });
+    }, () => {});
+}
 
 // ---- Tests and builds an agent runs ----
 // "running" shows until the result arrives (or 10 minutes pass); a result shows for 8 seconds
@@ -425,7 +509,7 @@ window.bridge.onBuild(b => {
   if (b.state === "pass") doneAt = Date.now(); // the pet cheers
   if (b.state === "fail") lastToastAt = Date.now(); // the pet startles
   petCue({ running: "testing", pass: "pass", fail: "fail" }[b.state]);
-  if (b.state !== "running" && !focusing()) peek(4000);
+  if (b.state !== "running" && !focusing()) notice(b.project || "Test", b.label, b.state === "pass" ? "Başarılı" : "Başarısız", b.state === "pass" ? "#2f9e5b" : "#c0392b");
   renderBuild(Date.now());
 });
 function renderBuild(now) {
@@ -504,7 +588,10 @@ function renderAgentNow(now, busy) {
   const s = sessions.find(x => x.status === "waiting") || sessions.find(x => x.status === "working" && now - x.time < AGENT_FRESH_MS);
   if (s?.status === "waiting") {
     if (nudge.key !== s.key) nudge = { key: s.key, at: now, count: 0 };
-    else if (now - nudge.at > NUDGE_MS && nudge.count < NUDGES && !perms.length) { nudge.at = now; nudge.count++; peek(4000); }
+    else if (now - nudge.at > NUDGE_MS && nudge.count < NUDGES && !perms.length) {
+      nudge.at = now; nudge.count++;
+      notice(s.agent === "codex" ? "Codex" : "Claude", s.project, "Yanıt bekliyor");
+    }
   } else nudge.key = "";
   el.hidden = !s || busy;
   if (el.hidden) return false;
@@ -527,7 +614,7 @@ window.bridge.onClaude(list => {
     const was = prevStatus[keyOf(s)];
     if (was && was !== s.status && (s.status === "waiting" || s.status === "done")) {
       if (pinned && pinned !== keyOf(s) && s.status === "waiting") pinned = null; // jump to the one asking
-      peek(4000);
+      notice(s.agent === "codex" ? "Codex" : "Claude", s.project, STATUS[s.status]);
       if (s.status === "done") doneAt = Date.now();
     }
     if (was && was !== "working" && s.status === "working") petCue("typing"); // an agent picked up a task
@@ -1662,7 +1749,6 @@ window.bridge.onFocusEvent(e => {
   const svg = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>';
   if (e.kind === "summary") toast({ id: "focus", app: "Odak", svg, color: "#5e5ce6", title: "Odak oturumu tamamlandı", body: `${e.body} ${e.stats}.` });
   else toast({ id: "focus", app: "Odak", svg, color: e.kind === "break" ? "#30d158" : "#5e5ce6", title: e.title, body: e.body });
-  if (e.kind === "break") peek(5000);
 });
 
 // Dev panel tabs: one section at a time; the last one opens next time

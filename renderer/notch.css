@@ -965,3 +965,15 @@ button.link:hover { background: var(--secondary); }
 .search-app-icon img { width: 19px; height: 19px; object-fit: contain; }
 .search-app-icon.thumb { width: 30px; height: 30px; margin-right: 6px; overflow: hidden; }
 .search-app-icon.thumb img { width: 30px; height: 30px; object-fit: cover; }
+
+/* A new song: the pill grows only to a small card with the cover, not the whole panel. */
+.notch.toast.song-toast { width: min(330px, calc(100vw - 8px)); }
+.song-toast .badge { width: 40px; height: 40px; border-radius: 9px; overflow: visible; }
+.song-toast .badge img { object-fit: cover; border-radius: 9px; backface-visibility: hidden; }
+/* covers turn over in place; the open player's cover needs room for the turn */
+.full .art, .pill .art { backface-visibility: hidden; }
+
+/* a player that cannot skip at all */
+#prev:disabled, #next:disabled { opacity: .3; cursor: default; }
+/* paused: the cover in the closed pill dims, so it reads as stopped at a glance */
+.notch:not(.playing) .pill .art { opacity: .45; filter: grayscale(.7); transition: opacity .3s, filter .3s; }

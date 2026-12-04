@@ -56,6 +56,20 @@ const PS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"];
 const MEDIA = [...PS, path.join(__dirname, "media.ps1")];
 let win, tray, bottomPanel, bottomMenu;
 let listedAudioDevices = new Set();
+// sound devices and volume as last read: reading them starts PowerShell and compiles a helper,
+// a second or more on a slow PC, so the audio menu shows these first
+const audioCache = { devices: null, vol: null };
+let audioRead = null;
+function readAudioDevices() {
+  audioRead ??= runScript("audio-devices.ps1", ["list"]).finally(() => { audioRead = null; });
+  return audioRead;
+}
+function warmAudioCache() {
+  if (playing()) return;
+  readAudioDevices().then(list => { if (Array.isArray(list)) audioCache.devices = list; });
+  runScript("quickset.ps1", ["get", "", "-VolumeOnly"]).then(state => { if (Number.isFinite(state?.vol)) audioCache.vol = state.vol; });
+  setTimeout(() => { if (!playing()) refreshBackgroundApps(); }, 4000);
+}
 let backgroundApps = new Map();
 let windowMenuTarget = null;
 let bottomReady = false;
@@ -80,7 +94,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], startMenu: "bayhan", startPins: null, startRecentApps: [], winKeyStart: true, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], startMenu: "bayhan", startPins: null, startRecentApps: [], winKeyStart: true, dockStyle: "glass", dockMagnify: true, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -311,11 +325,13 @@ function onMediaLine(l) {
       .then(icon => send("spotifyIcon", icon || null));
   }
   send("media", d);
+  if (d.active && !mediaServer) mediaCommand(); // ready before the first press
   if (d.active && typeof d.title === "string" && d.title.trim()) {
     const key = JSON.stringify([d.title, d.artist]);
     const changed = lastSongKey !== null && key !== lastSongKey;
     lastSongKey = key;
-    if (changed) announceSong(d);
+    // the notch shows a new song itself; the card is for when it is hidden (a game, a fullscreen video)
+    if (changed && (!win || !win.isVisible() || fullscreen || gameBlocksNotch())) announceSong(d);
   }
   const wasPlaying = lastMedia?.playing;
   const wasActive = lastMedia?.active;
@@ -328,11 +344,26 @@ function onMediaLine(l) {
 }
 // a media command that fails to launch is logged, not an uncaught crash
 const media = (...args) => spawn("powershell.exe", [...MEDIA, ...args], { windowsHide: true }).on("error", e => console.warn("media", e.message));
+// Buttons go to one media.ps1 that stays running ("serve"): a PowerShell start per press took
+// most of a second. Each line names the player the notch shows, so a paused browser video isn't
+// mistaken for a paused Spotify. It starts with the app, waits on stdin and costs nothing idle.
+let mediaServer = null;
+function mediaCommand(cmd, sec = 0) {
+  if (!mediaServer || mediaServer.exitCode !== null || mediaServer.stdin.writableEnded) {
+    mediaServer = spawn("powershell.exe", [...MEDIA, "serve"], { windowsHide: true, stdio: ["pipe", "ignore", "ignore"] });
+    mediaServer.on("error", e => { console.warn("media", e.message); mediaServer = null; });
+    mediaServer.stdin.on("error", () => {});
+  }
+  if (!cmd) return;
+  const source = typeof lastMedia?.source === "string" && /^[^s]{1,200}$/.test(lastMedia.source) ? lastMedia.source : "";
+  mediaServer.stdin.write(`${cmd} ${Number(sec).toFixed(2)} ${source}
+`);
+}
 ipcMain.on("control", (_, cmd) => {
-  if (["toggle", "next", "prev"].includes(cmd)) media(cmd);
+  if (["toggle", "next", "prev"].includes(cmd)) mediaCommand(cmd);
 });
 ipcMain.on("seek", (_, sec) => {
-  if (Number.isFinite(sec)) media("seek", String(Math.max(0, sec)));
+  if (Number.isFinite(sec)) mediaCommand("seek", Math.max(0, sec));
 });
 
 // ---- mic / camera / screen capture in use + fullscreen apps ----
@@ -345,6 +376,11 @@ function onSystemLine(l) {
   if (!activeWindow && foreground !== d.fgPid) sendDockWindows();
   fullscreen = d.fullscreen;
   applyVisibility();
+  if (d.net !== lastNetwork) { lastNetwork = d.net; sendBottomNetwork(); }
+}
+let lastNetwork = null;
+function sendBottomNetwork() {
+  if (bottomPanel && !bottomPanel.isDestroyed() && lastNetwork) bottomPanel.webContents.send("bottom-network", lastNetwork);
 }
 // ---- system volume / brightness HUD ----
 let hudPrev = null;
@@ -894,6 +930,7 @@ function mixerAsk(cmd) {
   return mixerChain;
 }
 app.on("will-quit", () => mixerProc?.kill());
+app.on("will-quit", () => mediaServer?.kill());
 
 // ---- screen recording (#224): OBS through its WebSocket server, "Show" for any recorder ----
 const OBS_WS = path.join(process.env.APPDATA || "", "obs-studio", "plugin_config", "obs-websocket", "config.json");
@@ -1169,7 +1206,7 @@ ipcMain.handle("settings:save", (_, v) => {
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
     gameStrip: !!v.gameStrip, gameExecutables: str(v.gameExecutables, 500),
-    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, startMenu: v.startMenu === "windows" ? "windows" : "bayhan", winKeyStart: !!v.winKeyStart, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
+    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, startMenu: v.startMenu === "windows" ? "windows" : "bayhan", winKeyStart: !!v.winKeyStart, dockStyle: v.dockStyle === "flat" ? "flat" : "glass", dockMagnify: !!v.dockMagnify, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
     notifications: !!v.notifications, hideWindowsBanners: !!v.hideWindowsBanners, dnd: !!v.dnd, dndFrom: time(v.dndFrom), dndTo: time(v.dndTo),
@@ -1776,10 +1813,11 @@ function syncBottomPanel() {
   bottomPanel.webContents.on("did-finish-load", () => {
     sendBottomAppearance(bottomPanel);
     sendBottomMedia();
+    sendBottomNetwork();
     sendDockWindows();
     refreshPinIcons();
   });
-  bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); });
+  bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); setTimeout(warmAudioCache, 8000); });
   bottomPanel.loadFile(page);
 }
 function openBottomMenu(view, anchor, target = null) {
@@ -2032,18 +2070,24 @@ ipcMain.handle("start-menu", async (event, action, value) => {
 ipcMain.handle("bottom-panel", async (event, action, id) => {
   const fromMenu = event.sender === bottomMenu?.webContents;
   if (!fromMenu && event.sender !== bottomPanel?.webContents) return false;
+  // the menu draws the last known devices and volume at once and swaps in fresh ones when they come
+  if (fromMenu && action === "audio-cached") {
+    if (audioCache.devices) listedAudioDevices = new Set(audioCache.devices.map(device => device.id));
+    return audioCache;
+  }
   if (fromMenu && ["audio-list", "audio-select"].includes(action)) {
     if (action === "audio-select" && (typeof id !== "string" || !listedAudioDevices.has(id))) return null;
     const menu = bottomMenu;
-    const args = action === "audio-select" ? ["select", id] : ["list"];
-    const list = await runScript("audio-devices.ps1", args);
+    const list = await (action === "audio-select" ? runScript("audio-devices.ps1", ["select", id]) : readAudioDevices());
+    if (Array.isArray(list)) audioCache.devices = list;
     if (bottomMenu === menu && Array.isArray(list)) listedAudioDevices = new Set(list.map(device => device.id));
     return list;
   }
   if (fromMenu && action === "audio-volume") {
-    if (id === undefined) return runScript("quickset.ps1", ["get", "", "-VolumeOnly"]);
-    if (!Number.isInteger(id) || id < 0 || id > 100) return null;
-    return runScript("quickset.ps1", ["vol", String(id / 100), "-VolumeOnly"]);
+    if (id !== undefined && (!Number.isInteger(id) || id < 0 || id > 100)) return null;
+    const state = await runScript("quickset.ps1", id === undefined ? ["get", "", "-VolumeOnly"] : ["vol", String(id / 100), "-VolumeOnly"]);
+    if (Number.isFinite(state?.vol)) audioCache.vol = state.vol;
+    return state;
   }
   if (fromMenu && action === "background-list") {
     const popup = bottomMenu;
@@ -2078,8 +2122,24 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     if (done && bottomMenu === popup) popup.close();
     return done === true;
   }
+  if (fromMenu && action === "background-close") {
+    const entry = backgroundApps.get(id?.id);
+    if (!entry || !Number.isInteger(entry.id) || entry.id === process.pid) return "gone";
+    const alive = () => { try { process.kill(entry.id, 0); return true; } catch { return false; } };
+    // the list can be a little old: make sure this pid is still that app, not a reused number
+    const image = await new Promise(done => execFile("tasklist.exe", ["/FI", `PID eq ${entry.id}`, "/FO", "CSV", "/NH"],
+      { windowsHide: true, timeout: 5000 }, (err, out) => done(err ? "" : String(out).split(",")[0].replace(/"/g, "").trim())));
+    if (image.toLowerCase() !== path.basename(entry.path || "").toLowerCase()) { cachedBackgroundApps = null; return "gone"; }
+    const args = ["/PID", String(entry.id), ...(id.force ? ["/F"] : [])];
+    await new Promise(done => execFile("taskkill.exe", args, { windowsHide: true, timeout: 8000 }, () => done()));
+    for (let i = 0; i < 15 && alive(); i++) await new Promise(r => setTimeout(r, 100));
+    cachedBackgroundApps = null;
+    if (alive()) return "running";
+    backgroundApps.delete(entry.id);
+    return "closed";
+  }
   if (fromMenu && action === "tray-size") {
-    if (!Number.isInteger(id) || id < 80 || id > 230) return false;
+    if (!Number.isInteger(id) || id < 80 || id > 280) return false;
     const bounds = bottomMenu.getBounds();
     if (bounds.height !== id) bottomMenu.setBounds({ ...bounds, height: id, y: bounds.y + bounds.height - id });
     return true;
@@ -2156,10 +2216,10 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       }
       return true;
     case "play":
-      if (lastMedia?.active) media("toggle");
+      if (lastMedia?.active) mediaCommand("toggle");
       return true;
     case "tray": refreshBackgroundApps(); openBottomMenu("tray", id); return true;
-    case "native-tray": return runScript("tray-overflow.ps1", []);
+    case "native-tray": bottomMenu?.close(); return runScript("tray-overflow.ps1", []);
     case "activate": {
       const target = dockWindows?.find(item => item.id === id?.id && item.handle === id.handle && /^\d+$/.test(item.handle));
       return target ? runScript("bottom-panel.ps1", ["activate", String(target.id), target.handle]) : false;
@@ -2219,7 +2279,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
 
 function sendBottomAppearance(target) {
   if (target && !target.isDestroyed()) {
-    target.webContents.send("bottom-appearance", { theme: config.themeBase, motion: config.motion, clockPanel: config.clockPanel, collapsed: target === bottomPanel && bottomAutoHides() && !bottomExpanded });
+    target.webContents.send("bottom-appearance", { theme: config.themeBase, motion: config.motion, clockPanel: config.clockPanel, dockStyle: config.dockStyle, magnify: !!config.dockMagnify, collapsed: target === bottomPanel && bottomAutoHides() && !bottomExpanded });
   }
 }
 function sendBottomMedia() {
@@ -2308,9 +2368,10 @@ async function bestDockIcon(windowIcon, file) {
   return size(fileIcon) > size(windowIcon) ? fileIcon : windowIcon;
 }
 let cachedBackgroundApps = null, backgroundCheckedAt = 0, backgroundRequest = null;
+// a list older than 15 s is still shown at once while a fresh one is read for the next opening
 function refreshBackgroundApps() {
-  if (cachedBackgroundApps && Date.now() - backgroundCheckedAt < 15000) return Promise.resolve(cachedBackgroundApps);
-  if (!backgroundRequest) {
+  const fresh = cachedBackgroundApps && Date.now() - backgroundCheckedAt < 15000;
+  if (!fresh && !backgroundRequest) {
     backgroundRequest = runScript("background-apps.ps1", []).then(async rows => {
       if (Array.isArray(rows)) {
         cachedBackgroundApps = { rows, entries: await decorateWindows(rows) };
@@ -2319,7 +2380,7 @@ function refreshBackgroundApps() {
       return cachedBackgroundApps ?? { rows: [], entries: [] };
     }).finally(() => { backgroundRequest = null; });
   }
-  return backgroundRequest;
+  return cachedBackgroundApps ? Promise.resolve(cachedBackgroundApps) : backgroundRequest;
 }
 
 // Recent local Windows notifications, shown in a separate shaped window beside the notch.

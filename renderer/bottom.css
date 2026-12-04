@@ -160,3 +160,33 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 @media (prefers-reduced-motion: reduce) { .bar .window.attention { animation: none; } }
 /* Hover lifts without the springy overshoot that read as the bar jumping. */
 .bar button { transition: background .16s ease, transform .16s ease-out; }
+
+/* Glass: the theme color thinned so the wallpaper shows through, a light sheen on top and a bright rim. */
+:root[data-dock-style="glass"] .bar {
+  background:
+    linear-gradient(180deg, #ffffff2e, #ffffff0a 46%, transparent 60%),
+    color-mix(in srgb, var(--surface) 60%, transparent);
+  border-color: #ffffff52;
+  box-shadow: inset 0 1px 0 #ffffff70, inset 0 -14px 22px -16px #ffffff40;
+}
+:root[data-dock-style="glass"][data-theme="white"] .bar {
+  background:
+    linear-gradient(180deg, #ffffffa6, #ffffff40 50%, transparent 62%),
+    color-mix(in srgb, var(--surface) 55%, transparent);
+  border-color: #ffffffb3;
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px #00000014;
+}
+:root[data-dock-style="glass"] .bar .window.active { background: #ffffff1f; }
+
+/* Magnifying app icons: bottom.js sets the scale on the icon and moves the button aside.
+   The app strip gets room above and below so a grown icon is not cut off. */
+.bar.magnify #windows { padding-block: 6px; margin-block: -6px; }
+.bar.magnify .window { overflow: visible; }
+.bar.magnify .window:hover, .bar.magnify .window:active { transform: none; }
+.bar.magnify .window:not(.active):hover { background: transparent; }
+.bar.magnify .goo { transform-origin: 50% 100%; }
+/* Start stays put under the pointer. */
+.bar [data-action="start"]:hover, .bar [data-action="start"]:active { transform: none; }
+#tray-actions .danger { color: #ff7779; }
+:root[data-theme="white"] #tray-actions .danger { color: #9c2028; }
+#tray-actions { flex-wrap: wrap; }
