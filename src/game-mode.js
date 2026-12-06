@@ -11,7 +11,9 @@ function detectGame(state, config, includeWindowed = false) {
   const tracked = String(config.gameExecutables || "").split(/[;,\n]/).some(v => v.trim().toLowerCase().replace(/\.exe$/, "") === name.toLowerCase());
   const library = /[\\/](?:steamapps[\\/]common|epic games|xboxgames|gog games|riot games|ea games|ubisoft game launcher[\\/]games)[\\/]/i;
   const leagueMatch = /^league of legends$/i.test(name);
-  if (!tracked && !leagueMatch && !(fillsScreen && library.test(file))) return null;
+  // a game from a store library counts even in a borderless window that misses the screen edges
+  // by a pixel or keeps its caption, when the caller asks for windowed games too
+  if (!tracked && !leagueMatch && !((fillsScreen || includeWindowed) && library.test(file))) return null;
   return { pid: state.fgPid, name };
 }
 function hideNotch(game, fullscreen, config) {

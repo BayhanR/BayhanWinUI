@@ -14,3 +14,7 @@ small, .body { color:var(--muted); }
 .body { white-space:pre-wrap; }
 .actions { display:flex; flex-wrap:wrap; gap:4px; padding:4px 0; }
 .actions button { width:auto; padding:3px 7px; font-size:11px; }
+header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#close { width:26px; height:26px; flex:none; display:grid; place-items:center; padding:0; border-radius:50%; background:var(--card); }
+#close:hover, #close:focus-visible { background:#c0392b; border-color:transparent; }
+#close svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; }

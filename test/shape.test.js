@@ -9,6 +9,8 @@ test("the pill gets its own box, from the top edge", () => {
 });
 test("the size setting's zoom scales it, and the window edges clamp it", () => {
   assert.deepStrictEqual(shapeRect({ x: 16, width: 640, height: 258 }, 1, WIN), { x: 16, y: 0, width: 640, height: 258 });
+  // lower over a browser: the strip above the notch is left out, so the tabs under it take clicks
+  assert.deepStrictEqual(shapeRect({ x: 261, y: 46, width: 150, height: 71 }, 1, WIN), { x: 261, y: 46, width: 150, height: 25 });
   assert.deepStrictEqual(shapeRect({ x: 600, width: 100, height: 300 }, 1, WIN), { x: 600, y: 0, width: 72, height: 270 });
   const big = { width: Math.round(672 * 1.2), height: Math.round(270 * 1.2) };
   assert.deepStrictEqual(shapeRect({ x: 261, width: 150, height: 30 }, 1.2, big), { x: 313, y: 0, width: 181, height: 36 });

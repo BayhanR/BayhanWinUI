@@ -66,7 +66,7 @@ footer {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   margin: 0 -18px; padding: 10px 18px; border-top: 1px solid var(--stroke); background: #0000001a;
 }
-:root[data-theme="white"] footer { background: #00000008; }
+:root[data-tone="light"] footer { background: #00000008; }
 .user { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600; }
 .user span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar {
@@ -85,7 +85,7 @@ footer {
 #power-menu { right: 14px; bottom: 60px; }
 .float button { height: 32px; padding: 0 12px; text-align: left; font: inherit; border-radius: 6px; width: 100%; }
 .float button.confirm { color: #ff8d8f; font-weight: 600; }
-:root[data-theme="white"] .float button.confirm { color: #a31d25; }
+:root[data-tone="light"] .float button.confirm { color: #a31d25; }
 .status { position: absolute; left: 18px; right: 18px; bottom: 62px; margin: 0; font-size: 12px; color: var(--soft); text-align: center; pointer-events: none; }
 .status:empty { display: none; }
 
@@ -94,3 +94,8 @@ footer {
 .row.has-preview { height: 56px; }
 .row.has-preview .icon, .row.has-preview .icon img { width: 42px; height: 42px; }
 #matches .letter-head:not(:first-child) { margin-top: 12px; }
+
+/* Windows Settings pages in search: a gear in the accent colour */
+.icon.gear { border-radius: 7px; background: var(--over); border: 1px solid var(--stroke); }
+.row .icon.gear { width: 24px; height: 24px; }
+.icon.gear svg { width: 15px; height: 15px; fill: none; stroke: var(--mark); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

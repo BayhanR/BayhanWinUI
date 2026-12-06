@@ -26,7 +26,7 @@
     </div>
     <h3 class="sub">Tema stüdyosu</h3>
     <label class="row"><span>Tema</span>
-      <select name="themeBase"><option value="bayhan">Siyah</option><option value="white">Beyaz</option><option value="gray">Gri</option><option value="red">Kırmızı</option><option value="midnight">Gece yarısı</option><option value="graphite">Grafit</option><option value="ocean">Okyanus</option><option value="forest">Orman</option><option value="mocha">Moka</option><option value="plum">Erik</option></select>
+      <select name="themeBase"><option value="bayhan">Siyah</option><option value="white">Beyaz</option><option value="gray">Gri</option><option value="red">Kırmızı</option><option value="midnight">Gece yarısı</option><option value="graphite">Grafit</option><option value="ocean">Okyanus</option><option value="forest">Orman</option><option value="mocha">Moka</option><option value="plum">Erik</option><option value="nord">Kutup</option><option value="teal">Turkuaz</option><option value="amber">Kehribar</option><option value="rose">Gül</option><option value="indigo">Çivit</option><option value="peach">Şeftali</option><option value="mint">Nane</option><option value="lavender">Lavanta</option><option value="sky">Gökyüzü</option><option value="blush">Pudra</option></select>
     </label>
     <label class="row"><span>Şekil<br><small>Çentik üst kenara bağlıdır. Ada yuvarlak bir kapsüldür. Kare daha az yuvarlatılmış köşelere sahiptir.</small></span>
       <select name="pillShape"><option value="notch">Çentik</option><option value="island">Ada</option><option value="square">Kare</option></select>
@@ -93,6 +93,16 @@
     <label class="row"><span>Alt görev panelini sürekli açık tut<small>Masaüstünde otomatik gizlenmez. Tam ekranda gizlenir.</small></span><input type="checkbox" name="bottomAlwaysOpen"></label>
     <label class="row"><span>Alt panel görünümü<small>Cam, arkasındaki duvar kâğıdını hafifçe gösterir.</small></span><select name="dockStyle"><option value="glass">Cam</option><option value="flat">Düz</option></select></label>
     <label class="row"><span>Simgeler imlece doğru büyüsün<small>Açık uygulamaların simgeleri imlecin altında büyür, komşuları kenara kayar.</small></span><input type="checkbox" name="dockMagnify"></label>
+    <div class="row col"><span>Alt çubuktaki düğmeler<small>Kapattığın düğme alt çubuktan kalkar; açınca geri gelir.</small></span>
+      <div class="chips">
+      <label class="chip" title="Ara"><input type="checkbox" name="dockButtonSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg><span>Ara</span></label>
+      <label class="chip" title="Dosya Gezgini"><input type="checkbox" name="dockButtonFiles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span>Dosya Gezgini</span></label>
+      <label class="chip" title="Ekran · Yansıt"><input type="checkbox" name="dockButtonDisplay"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6m-3-4v4"/></svg><span>Ekran · Yansıt</span></label>
+      <label class="chip" title="Gizli simgeler"><input type="checkbox" name="dockButtonTray"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg><span>Gizli simgeler</span></label>
+      <label class="chip" title="Hızlı ayarlar"><input type="checkbox" name="dockButtonQuick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0m-9 3a5 5 0 0 1 6 0m-3 3h.01"/></svg><span>Hızlı ayarlar</span></label>
+      <label class="chip" title="Ses"><input type="checkbox" name="dockButtonAudio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 4V6l-5 4H3zm12-1a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/></svg><span>Ses</span></label>
+      </div>
+    </div>
     <label class="row"><span>Alt görev panelini otomatik gizle<small>İmleci ekranın alt kenarına getirince açılır.</small></span><input type="checkbox" name="bottomAutoHide"></label>
     <label class="row"><span>Alt görev panelini göster</span><input type="checkbox" name="bottomPanel"></label>
     <label class="row"><span>Windows görev çubuğunu gizle<small>BayhanWinUİ alt paneli açıkken uygulanır. Uygulamadan çıkınca Windows çubuğu geri gelir.</small></span><input type="checkbox" name="hideNativeTaskbar"></label>

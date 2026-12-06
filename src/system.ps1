@@ -43,6 +43,18 @@ public static class Fg {
     uint pid; GetWindowThreadProcessId(h, out pid);
     return pid;
   }
+  // maximized, or snapped to fill the screen's width from its top edge: a browser's tabs then sit
+  // right under the notch
+  public static bool Maximized() {
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero) return false;
+    if (IsZoomed(h)) return true;
+    RECT r; if (!GetWindowRect(h, out r)) return false;
+    var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(mi);
+    if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
+    var w = mi.rcWork;
+    return r.T <= w.T + 8 && r.L <= w.L + 8 && r.R >= w.R - 8;
+  }
   public static string Fullscreen() {
     IntPtr h = GetForegroundWindow();
     if (h == IntPtr.Zero) return null;
@@ -138,6 +150,7 @@ while ($true) {
     gameFullscreen = [bool]($fsNow -and [int]$fsPid -eq [int]$foreground.Id)
     app        = ([string]$foreground.ProcessName).ToLower()
     fgPid      = [int]$foreground.Id
+    maxed      = [Fg]::Maximized()
     fgPath     = [string]$foreground.Path
     net        = $net
     fgCenter   = if ($fsNow) { ,([Fg]::ForegroundCenter()) }

@@ -10,8 +10,10 @@ function shapeRect(r, zoom, win) {
   if (r.width < 1 || r.height < 1) return { x: Math.floor(win.width / 2), y: 0, width: 1, height: 1 };
   const x = Math.max(0, Math.floor((r.x - MARGIN) * zoom));
   const right = Math.min(win.width, Math.ceil((r.x + r.width + MARGIN) * zoom));
-  const height = Math.min(win.height, Math.ceil((r.height + MARGIN) * zoom));
-  return { x, y: 0, width: Math.max(1, right - x), height: Math.max(1, height) };
+  // r.y: the notch's top when it sits lower (over a browser); the strip above it lets clicks through
+  const y = Number.isFinite(r.y) && r.y > 0 ? Math.min(win.height - 1, Math.floor(r.y * zoom)) : 0;
+  const bottom = Math.min(win.height, Math.ceil((r.height + MARGIN) * zoom));
+  return { x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y) };
 }
 const sameRect = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 

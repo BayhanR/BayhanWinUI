@@ -93,3 +93,14 @@ main.tabs > section > h2 { font-size: 17px; margin: 0 0 14px 2px; gap: 10px; }
 main.tabs > section > h2 svg { width: 18px; height: 18px; }
 
 #closeSettings { margin-left:auto; white-space:nowrap; font-size:11px; }
+
+/* Alt çubuktaki düğmeler: one chip per dock button, its icon and name; lit when it is on the dock */
+.chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.chip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; color: var(--muted); user-select: none; transition: background .15s, color .15s, border-color .15s; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chip span { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip:has(input:checked) { color: var(--text); border-color: var(--ring); background: #ffffff0d; }
+.chip:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.chip:not(:has(input:checked)) svg { opacity: .45; }
+.row.col:has(.chips) small { display: block; }

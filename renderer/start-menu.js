@@ -184,6 +184,43 @@ async function searchFiles(q) {
   $("matches-empty").hidden = true;
   markSelected();
 }
+// Windows Settings pages: "ekran ayarları" opens Display settings, like Windows Start
+let settingsSearch = 0;
+function settingButton(page) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "row setting";
+  button.setAttribute("role", "listitem");
+  button.title = page.name;
+  const icon = document.createElement("span");
+  icon.className = "icon gear";
+  icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>';
+  const text = document.createElement("span");
+  text.className = "text";
+  const name = document.createElement("span");
+  name.textContent = page.name;
+  const where = document.createElement("small");
+  where.textContent = "Windows Ayarlar";
+  text.append(name, where);
+  button.append(icon, text);
+  button.onclick = () => run("settings-open", page.key);
+  return button;
+}
+async function searchSettings(q, appCount) {
+  const seq = ++settingsSearch;
+  const pages = await api.start("settings-search", q).catch(() => []);
+  if (seq !== settingsSearch || views.results.hidden || !Array.isArray(pages) || !pages.length) return;
+  const nodes = [heading("Ayarlar"), ...pages.map(settingButton)];
+  // a settings page that fits the words better than any app goes first, like Windows
+  const list = $("matches"), first = list.firstChild;
+  const fileHead = [...list.children].find(node => node.classList.contains("letter-head") && node.textContent !== "Uygulamalar");
+  if (!appCount) list.prepend(...nodes);
+  else if (fileHead) fileHead.before(...nodes);
+  else list.append(...nodes);
+  if (!appCount && first) selected = 0;
+  $("matches-empty").hidden = true;
+  markSelected();
+}
 function drawResults() {
   const q = query.value.trim().toLocaleLowerCase("tr-TR");
   if (!q) { show("home"); return; }
@@ -198,6 +235,7 @@ function drawResults() {
   $("matches").replaceChildren(...(hits.length ? [heading("Uygulamalar")] : []), ...hits.map(app => appButton(app, "row")));
   $("matches-empty").hidden = hits.length > 0;
   markSelected();
+  searchSettings(query.value.trim(), hits.length);
   fileSearch++;
   clearTimeout(fileTimer);
   fileTimer = setTimeout(() => searchFiles(query.value.trim()), 150);
@@ -331,8 +369,9 @@ function apply(next) {
   if (!views.all.hidden) drawAll();
   if (!views.results.hidden) drawResults();
 }
-api.onAppearance(({ theme, motion }) => {
+api.onAppearance(({ theme, motion, tone }) => {
   document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.tone = tone || "dark";
   document.documentElement.dataset.motion = motion;
 });
 api.onStart(next => {

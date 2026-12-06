@@ -11,6 +11,16 @@ const THEMES = {
   forest: { name: "Forest", ink: "#0a140e", card: "#122119", secondary: "#1a3024", border: "#1f3a2b", faint: "#1f3a2b" },
   mocha: { name: "Mocha", ink: "#16100d", card: "#241b16", secondary: "#33271f", border: "#3d2f26", faint: "#3d2f26" },
   plum: { name: "Plum", ink: "#120b18", card: "#1f1428", secondary: "#2d1e3a", border: "#382548", faint: "#382548" },
+  nord: { name: "Kutup", ink: "#1b2029", card: "#252c38", secondary: "#323b4a", border: "#3e4859", faint: "#323b4a" },
+  teal: { name: "Turkuaz", ink: "#071816", card: "#0e2523", secondary: "#153532", border: "#1c423e", faint: "#1c423e" },
+  amber: { name: "Kehribar", ink: "#1a1208", card: "#2a1d0e", secondary: "#3a2914", border: "#4a3519", faint: "#4a3519" },
+  rose: { name: "Gül", ink: "#1a0d12", card: "#2a141d", secondary: "#3a1c29", border: "#4a2434", faint: "#4a2434" },
+  peach: { name: "Şeftali", ink: "#fbe9df", card: "#fff5ef", secondary: "#f6d8c8", border: "#e8b9a1", faint: "#f1cfbd", text: "#3b2418", muted: "#8a6553", primary: "#3b2418", "primary-fg": "#fff5ef", claude: "#5b3fc4" },
+  mint: { name: "Nane", ink: "#e3f4ec", card: "#f3fbf7", secondary: "#cdeadb", border: "#a6d5bd", faint: "#c3e5d3", text: "#163a2a", muted: "#4f7a66", primary: "#163a2a", "primary-fg": "#f3fbf7", claude: "#5b3fc4" },
+  lavender: { name: "Lavanta", ink: "#ece6fb", card: "#f8f5ff", secondary: "#dcd2f6", border: "#bcaeea", faint: "#d4c8f3", text: "#2a1f4a", muted: "#6c5f92", primary: "#2a1f4a", "primary-fg": "#f8f5ff", claude: "#5b3fc4" },
+  sky: { name: "Gökyüzü", ink: "#e2eefb", card: "#f3f8fe", secondary: "#cadff5", border: "#9fc2e8", faint: "#c0d8f2", text: "#142f4d", muted: "#4f6f91", primary: "#142f4d", "primary-fg": "#f3f8fe", claude: "#5b3fc4" },
+  blush: { name: "Pudra", ink: "#fbe6ec", card: "#fff4f7", secondary: "#f5d0db", border: "#e6a9bb", faint: "#f0c5d2", text: "#43192a", muted: "#8d5a6c", primary: "#43192a", "primary-fg": "#fff4f7", claude: "#5b3fc4" },
+  indigo: { name: "Çivit", ink: "#0e0f24", card: "#181a38", secondary: "#22254c", border: "#2c305e", faint: "#2c305e" },
 };
 const SHAPES = { notch: "Notch", island: "Island", square: "Square" };
 const MOTIONS = { bouncy: "Bouncy", smooth: "Smooth", snappy: "Snappy", off: "Off" };

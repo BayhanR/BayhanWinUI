@@ -1,5 +1,6 @@
 const list = document.querySelector("#items");
 const empty = document.querySelector("#empty");
+document.querySelector("#close").onclick = () => window.drawer.close();
 document.addEventListener("mouseenter", () => window.drawer.hover(true));
 document.addEventListener("mouseleave", () => window.drawer.hover(false));
 window.drawer.onTheme(tokens => {

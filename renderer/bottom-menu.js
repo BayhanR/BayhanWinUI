@@ -3,7 +3,7 @@ const view = new URLSearchParams(location.search).get("view");
 const audio = view === "audio";
 const status = document.querySelector("#audio-status");
 const selects = [document.querySelector("#outputs"), document.querySelector("#inputs")];
-const activePanel = document.querySelector(view === "application" ? "#application" : view === "tray" ? "#tray" : audio ? "#audio" : "#context");
+const activePanel = document.querySelector(view === "application" ? "#application" : view === "tray" ? "#tray" : view === "display" ? "#display" : audio ? "#audio" : "#context");
 activePanel.hidden = false;
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !event.defaultPrevented) bar.action("close-menu");
@@ -72,8 +72,9 @@ if (audio) {
     buttons[(index + step + buttons.length) % buttons.length].focus();
   });
 }
-window.bottomBar.onAppearance(({theme, motion}) => {
+window.bottomBar.onAppearance(({theme, motion, tone}) => {
   document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.tone = tone || "dark";
   document.documentElement.dataset.motion = motion;
 });
 if (audio) {
@@ -177,4 +178,23 @@ if (view === "tray") {
     }
     fitTray();
   }).catch(() => { feedback.textContent = "Arka plan uygulamaları okunamadı."; fitTray(); });
+}
+
+// Win+P: the modes Windows' own Project panel offers, switched by DisplaySwitch
+if (view === "display") {
+  const feedback = document.querySelector("#display-status");
+  const modes = [...document.querySelectorAll("#display [data-mode]")];
+  bar.action("display-state").then(state => {
+    for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === state?.mode));
+    feedback.textContent = state?.count > 1 ? state.count + " ekran bağlı" : "Tek ekran bağlı";
+  });
+  for (const button of modes) button.onclick = async () => {
+    for (const other of modes) other.disabled = true;
+    feedback.textContent = "Değiştiriliyor…";
+    const done = await bar.action("project", button.dataset.mode).catch(() => false);
+    if (!done) {
+      for (const other of modes) other.disabled = false;
+      feedback.textContent = "Ekran modu değiştirilemedi.";
+    }
+  };
 }

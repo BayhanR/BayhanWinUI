@@ -450,7 +450,7 @@ window.bridge.onMedia(d => {
       [{ opacity: 0, transform: `translateX(${dir * 14}px)` }, { opacity: 1, transform: "none" }],
       { duration: 280, easing: "cubic-bezier(.2,.8,.3,1)" });
     // the closed notch grows just enough for the song, like a notification; the whole panel stays shut
-    if (!notch.classList.contains("open") && !notch.classList.contains("hidden") && document.visibilityState === "visible") {
+    if (d.announce !== false && !notch.classList.contains("open") && !notch.classList.contains("hidden") && document.visibilityState === "visible") {
       toast({ song: true, icon: art || undefined, svg: art ? undefined : MUSIC_SVG, color: "#3a3a3c", app: track.source ? playerName(track.source) : "Şimdi çalıyor",
         title: track.title, body: track.artist || "", ms: 3200, expand: true, dir, from: lastArt && lastArt !== art ? lastArt : undefined });
     }
@@ -1226,7 +1226,12 @@ $("notchShortcuts").addEventListener("keydown", event => {
   $("shortcutFirst").focus();
 });
 drawShortcuts();
+// a maximized browser in front: the closed notch gets smaller and drops to the address bar's height,
+// so the tab strip under the top edge stays free (not in F11 fullscreen, where the notch hides)
+const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi|waterfox|librewolf|floorp|zen|arc|browser)$/i;
 window.bridge.onSystem(d => {
+  const inBrowser = BROWSERS.test(d.app || "") && !!d.maxed && !d.fullscreen;
+  if (notch.classList.contains("in-browser") !== inBrowser) { notch.classList.toggle("in-browser", inBrowser); sendBox(); }
   if (batteryAvailable !== (d.hasBattery === true)) { batteryAvailable = d.hasBattery === true; updateBattery(); }
   fgApp = d.app || "";
   captures = Array.isArray(d.capture) ? d.capture : [];
@@ -2008,14 +2013,120 @@ syncRenderTimers();
 
 // ---- the window's shape follows the notch (shape.js in main): only the notch takes the mouse, so a file
 // dragged onto the pill lands without hovering first. Sent on every size change, also mid-animation ----
-let boxSent = "";
+let boxSent = "", dripUntil = 0;
+// open, toast and in-browser decide what of the notch can be clicked: send the box when they change
+new MutationObserver(() => sendBox()).observe(notch, { attributes: true, attributeFilter: ["class"] });
 function sendBox() {
+  // a drop on its way down or up needs the strip between the screen edge and the notch on screen
+  if (Date.now() < dripUntil) {
+    const r = notch.getBoundingClientRect(), mid = r.left + r.width / 2, half = Math.max(r.width / 2, 40) + 24;
+    const box = { x: Math.max(0, Math.round(mid - half)), width: Math.round(half * 2), height: Math.round(Math.max(r.bottom, 140) + 24) };
+    const key = `${box.x},${box.width},${box.height},0`;
+    if (key !== boxSent) { boxSent = key; window.bridge.notchBox(box); }
+    return;
+  }
+  // over a maximized browser the notch is invisible between songs and notifications: nothing to click
+  if (notch.classList.contains("in-browser") && !notch.classList.contains("open") && !notch.classList.contains("toast")) {
+    const key = "0,0,0,0";
+    if (key !== boxSent) { boxSent = key; window.bridge.notchBox({ x: 0, width: 0, height: 0 }); }
+    return;
+  }
   const r = notch.getBoundingClientRect();
+  // height is the bottom edge; y is the top only when the notch sits lower, over a browser's tabs
   const box = { x: Math.max(0, Math.round(r.left)), width: Math.round(r.width), height: Math.round(r.bottom) };
-  const key = `${box.x},${box.width},${box.height}`;
+  if (notch.classList.contains("in-browser")) box.y = Math.max(0, Math.round(r.top));
+  const key = `${box.x},${box.width},${box.height},${box.y ?? 0}`;
   if (key !== boxSent) { boxSent = key; window.bridge.notchBox(box); }
 }
 new ResizeObserver(sendBox).observe(notch);
+
+// ---- over a maximized browser the notch moves like a drop of water: it hangs from the screen edge,
+// stretches as it falls, a thin thread snaps and pulls back up, and it squashes and wobbles where it
+// lands. Leaving, it is drawn back up the same way. Keyframes are relative to where CSS puts it ----
+const drip = $("drip");
+const DROP = {
+  // a song or notification arrives: a drop forms at the top edge and falls to the address bar
+  in: { ms: 820, notch: [
+    { offset: 0, transform: "translateX(-50%) translateY(-44px) scale(.18,.25)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
+    { offset: .3, transform: "translateX(-50%) translateY(-31px) scale(.32,.62)", borderRadius: "999px", easing: "cubic-bezier(.5,0,.9,.6)" },
+    { offset: .5, transform: "translateX(-50%) translateY(-8px) scale(.55,1.18)", borderRadius: "999px", easing: "ease-out" },
+    { offset: .63, transform: "translateX(-50%) translateY(3px) scale(1.13,.8)", easing: "ease-in-out" },
+    { offset: .77, transform: "translateX(-50%) translateY(-2px) scale(.96,1.06)", easing: "ease-in-out" },
+    { offset: .89, transform: "translateX(-50%) translateY(0) scale(1.02,.98)" },
+    { offset: 1, transform: "translateX(-50%) translateY(0) scale(1,1)", opacity: 1 },
+  ], thread: [
+    { offset: 0, height: "0px", width: "30px", opacity: 1 },
+    { offset: .3, height: "22px", width: "18px", opacity: 1 },
+    { offset: .48, height: "42px", width: "6px", opacity: 1, easing: "cubic-bezier(.2,.9,.3,1.3)" },
+    { offset: .56, height: "12px", width: "12px", opacity: 1 },
+    { offset: .7, height: "5px", width: "18px", opacity: 1 },
+    { offset: .84, height: "2px", width: "22px", opacity: 1 },
+    { offset: 1, height: "0px", width: "24px", opacity: 1 },
+  ] },
+  // the card is done: pulled back up into the edge
+  out: { ms: 560, notch: [
+    { offset: 0, transform: "translateX(-50%) translateY(0) scale(1,1)", opacity: 1 },
+    { offset: .3, transform: "translateX(-50%) translateY(2px) scale(1.05,.9)", opacity: 1, easing: "ease-in" },
+    { offset: .65, transform: "translateX(-50%) translateY(-22px) scale(.42,.95)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
+    { offset: 1, transform: "translateX(-50%) translateY(-46px) scale(.14,.2)", borderRadius: "999px", opacity: 1 },
+  ], thread: [
+    { offset: 0, height: "0px", width: "24px", opacity: 1 },
+    { offset: .45, height: "20px", width: "10px", opacity: 1 },
+    { offset: .7, height: "16px", width: "14px", opacity: 1 },
+    { offset: 1, height: "0px", width: "26px", opacity: 1 },
+  ] },
+  // the browser comes up: the notch at the top drips off the edge and falls away
+  away: { ms: 760, notch: [
+    { offset: 0, transform: "translateX(-50%) translateY(-40px) scale(1,1)", opacity: 1, easing: "ease-in-out" },
+    { offset: .28, transform: "translateX(-50%) translateY(-36px) scale(.78,1.22)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
+    { offset: .5, transform: "translateX(-50%) translateY(-18px) scale(.4,1.1)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
+    { offset: .75, transform: "translateX(-50%) translateY(14px) scale(.26,.5)", borderRadius: "999px", opacity: .85, easing: "ease-in" },
+    { offset: 1, transform: "translateX(-50%) translateY(46px) scale(.12,.16)", borderRadius: "999px", opacity: 0 },
+  ], thread: [
+    { offset: 0, height: "6px", width: "36px", opacity: 1 },
+    { offset: .28, height: "18px", width: "20px", opacity: 1 },
+    { offset: .5, height: "34px", width: "6px", opacity: 1, easing: "cubic-bezier(.2,.9,.3,1.3)" },
+    { offset: .6, height: "9px", width: "12px", opacity: 1 },
+    { offset: .8, height: "3px", width: "20px", opacity: 1 },
+    { offset: 1, height: "0px", width: "24px", opacity: 1 },
+  ] },
+  // the browser is gone: the notch wells up from the edge again and settles
+  back: { ms: 620, notch: [
+    { offset: 0, transform: "translateX(-50%) translateY(-14px) scale(.3,.3)", borderRadius: "999px", opacity: 1, easing: "ease-out" },
+    { offset: .45, transform: "translateX(-50%) translateY(2px) scale(1.1,.86)", easing: "ease-in-out" },
+    { offset: .7, transform: "translateX(-50%) translateY(-1px) scale(.97,1.04)", easing: "ease-in-out" },
+    { offset: 1, transform: "translateX(-50%) translateY(0) scale(1,1)", opacity: 1 },
+  ] },
+};
+let dropRun = [], dropState = { inBrowser: false, toast: false, open: false };
+function dropMotion(kind) {
+  for (const run of dropRun) run.cancel();
+  const plan = DROP[kind];
+  notch.classList.add("dripping");
+  dripUntil = Date.now() + plan.ms + 50;
+  sendBox();
+  dropRun = [notch.animate(plan.notch, { duration: plan.ms }), ...(plan.thread ? [drip.animate(plan.thread, { duration: plan.ms })] : [])];
+  const mine = dropRun;
+  mine[0].finished.catch(() => {}).then(() => {
+    if (dropRun !== mine) return;
+    dropRun = [];
+    notch.classList.remove("dripping");
+    dripUntil = 0;
+    sendBox();
+  });
+}
+new MutationObserver(() => {
+  const now = { inBrowser: notch.classList.contains("in-browser"), toast: notch.classList.contains("toast"), open: notch.classList.contains("open") };
+  const was = dropState;
+  dropState = now;
+  if (now.open || was.open || notch.classList.contains("hidden") || motionOff() || document.visibilityState !== "visible") return;
+  if (now.inBrowser && !was.inBrowser) dropMotion(now.toast ? "in" : "away");
+  else if (!now.inBrowser && was.inBrowser) { if (!was.toast) dropMotion("back"); }
+  else if (now.inBrowser && now.toast && !was.toast) dropMotion("in");
+  else if (now.inBrowser && !now.toast && was.toast) dropMotion("out");
+}).observe(notch, { attributes: true, attributeFilter: ["class"] });
+// moving down over a browser and the scale change don't resize the box: send it once they settle
+notch.addEventListener("transitionend", event => { if (event.target === notch) sendBox(); });
 sendBox();
 
 function drawReminders(items) {

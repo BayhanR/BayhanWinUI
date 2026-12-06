@@ -12,6 +12,7 @@ const calendar = require("./calendar");
 const icons = require("./icons");
 const dockPins = require("./dock-pins");
 const startMenu = require("./start-menu");
+const settingsPages = require("./settings-pages");
 const bridge = require("./claude-bridge");
 const lyrics = require("./lyrics");
 const weather = require("./weather");
@@ -94,7 +95,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], startMenu: "bayhan", startPins: null, startRecentApps: [], winKeyStart: true, dockStyle: "glass", dockMagnify: true, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], startMenu: "bayhan", startPins: null, startRecentApps: [], winKeyStart: true, dockStyle: "glass", dockMagnify: true, dockButtonSearch: true, dockButtonFiles: true, dockButtonDisplay: true, dockButtonTray: true, dockButtonQuick: true, dockButtonAudio: true, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -243,6 +244,7 @@ let lastTitle = "", iconFor = null; // player whose logo the page has
 // lyrics follow both the song and the "lyrics" setting, so turning the setting on or off
 // applies to the current song
 let lastMedia = null, lastSongKey = null;
+const SONG_CARD_MS = 3500;
 let songPopup, songPopupReady = false, pendingSong, songExit, songHide;
 
 function showSongChange() {
@@ -253,9 +255,11 @@ function showSongChange() {
     : targetDisplay();
   const { x, y, width, height } = display.bounds;
   const cardWidth = Math.min(340, width);
-  const offset = display.id === targetDisplay().id && win?.isVisible() && notchBox?.width
-    ? Math.max(44, Math.round(notchBox.height * scale()) + 8)
-    : 44;
+  // over a game or a fullscreen video nothing else is up there: the card sits right at the top.
+  // Only a notch that is showing pushes it below itself
+  const offset = display.id === targetDisplay().id && win?.isVisible() && !fullscreen && !gameBlocksNotch() && notchBox?.width
+    ? Math.round(notchBox.height * scale()) + 8
+    : 8;
   popup.setBounds({ x: Math.round(x + (width - cardWidth) / 2), y: y + Math.min(offset, Math.max(0, height - 72)), width: cardWidth, height: 72 });
   const motion = config.motion !== "off";
   popup.webContents.send("song-change", { ...pendingSong, motion });
@@ -269,15 +273,18 @@ function showSongChange() {
       pendingSong = null;
       if (!popup.isDestroyed()) popup.close();
     }, motion ? 200 : 0);
-  }, 2800);
+  }, SONG_CARD_MS);
 }
 
-function announceSong(track) {
-  pendingSong = {
-    title: track.title.slice(0, 160),
-    artist: typeof track.artist === "string" ? track.artist.slice(0, 160) : "",
-    art: typeof track.art === "string" && /^data:image\/jpeg;base64,/.test(track.art) ? track.art : "",
-  };
+const mediaTitle = title => title.replace(/^\s*\(\d+\+?\)\s*/, "");
+const songFields = track => ({
+  title: String(track.title || "").slice(0, 160),
+  artist: typeof track.artist === "string" ? track.artist.slice(0, 160) : "",
+  art: typeof track.art === "string" && /^data:image\/jpeg;base64,/.test(track.art) ? track.art : "",
+});
+// prev: the song that was playing, so the card can turn its cover over to the new one
+function announceSong(track, prev) {
+  pendingSong = { ...songFields(track), ...(prev?.title && { from: songFields(prev) }) };
   if (songPopup && !songPopup.isDestroyed()) { showSongChange(); return; }
   songPopupReady = false;
   const popup = songPopup = new BrowserWindow({
@@ -295,6 +302,37 @@ function announceSong(track) {
     console.warn("song-change", error.message);
     if (!popup.isDestroyed()) popup.destroy();
   });
+}
+// players give the new title a moment before the new cover, and for that moment the old cover is
+// still there: the card waits for the new one (a couple of seconds at most), and a card already up
+// takes a cover that comes late
+let coverWait = null;
+function cardFor(track, key, prev) {
+  clearTimeout(coverWait?.timer);
+  coverWait = null;
+  if (!prev?.art || track.art !== prev.art) { announceSong(track, prev); return; }
+  const wait = coverWait = { key, prev, timer: setTimeout(() => {
+    if (coverWait !== wait) return;
+    coverWait = null;
+    if (lastSongKey === key && lastMedia?.active) announceSong(lastMedia, prev);
+  }, 2500) };
+}
+function coverArrived(track, key) {
+  if (coverWait) {
+    if (coverWait.key !== key) { clearTimeout(coverWait.timer); coverWait = null; }
+    else if (track.art !== coverWait.prev.art) {
+      const { prev, timer } = coverWait;
+      clearTimeout(timer);
+      coverWait = null;
+      announceSong(track, prev);
+    }
+    return;
+  }
+  const art = songFields(track).art;
+  if (pendingSong && art && art !== pendingSong.art && JSON.stringify([pendingSong.title, pendingSong.artist]) === key) {
+    pendingSong = { ...pendingSong, art };
+    if (songPopup && !songPopup.isDestroyed() && songPopupReady) showSongChange();
+  }
 }
 const lyricsNow = lyrics.follower(l => send("lyrics", l));
 function updateLyrics() {
@@ -324,15 +362,24 @@ function onMediaLine(l) {
     (/spotify/i.test(src) ? icons.forSpotify() : icons.forNotification(src))
       .then(icon => send("spotifyIcon", icon || null));
   }
-  send("media", d);
-  if (d.active && !mediaServer) mediaCommand(); // ready before the first press
+  // a browser tab gives its page title as the song: X, Gmail and others put an unread count in
+  // front of it, "(1) …", which changes with every notification and isn't a new song
+  if (typeof d.title === "string") d.title = mediaTitle(d.title);
   if (d.active && typeof d.title === "string" && d.title.trim()) {
     const key = JSON.stringify([d.title, d.artist]);
     const changed = lastSongKey !== null && key !== lastSongKey;
     lastSongKey = key;
-    // the notch shows a new song itself; the card is for when it is hidden (a game, a fullscreen video)
-    if (changed && (!win || !win.isVisible() || fullscreen || gameBlocksNotch())) announceSong(d);
+    // a video page (a match on X, a clip) has no artist: it isn't a song, so nothing is announced
+    const song = changed && typeof d.artist === "string" && !!d.artist.trim();
+    // the notch shows a new song itself; the card is for when it is hidden (a game, a fullscreen video),
+    // and then the notch stays quiet so the two never show together
+    const card = song && (!win || !win.isVisible() || fullscreen || gameBlocksNotch());
+    d.announce = song && !card;
+    if (card) cardFor(d, key, lastMedia?.active ? lastMedia : null);
+    else coverArrived(d, key);
   }
+  send("media", d);
+  if (d.active && !mediaServer) mediaCommand(); // ready before the first press
   const wasPlaying = lastMedia?.playing;
   const wasActive = lastMedia?.active;
   lastMedia = d;
@@ -1206,7 +1253,7 @@ ipcMain.handle("settings:save", (_, v) => {
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
     gameStrip: !!v.gameStrip, gameExecutables: str(v.gameExecutables, 500),
-    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, startMenu: v.startMenu === "windows" ? "windows" : "bayhan", winKeyStart: !!v.winKeyStart, dockStyle: v.dockStyle === "flat" ? "flat" : "glass", dockMagnify: !!v.dockMagnify, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
+    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, startMenu: v.startMenu === "windows" ? "windows" : "bayhan", winKeyStart: !!v.winKeyStart, dockStyle: v.dockStyle === "flat" ? "flat" : "glass", dockMagnify: !!v.dockMagnify, dockButtonSearch: !!v.dockButtonSearch, dockButtonFiles: !!v.dockButtonFiles, dockButtonDisplay: !!v.dockButtonDisplay, dockButtonTray: !!v.dockButtonTray, dockButtonQuick: !!v.dockButtonQuick, dockButtonAudio: !!v.dockButtonAudio, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
     notifications: !!v.notifications, hideWindowsBanners: !!v.hideWindowsBanners, dnd: !!v.dnd, dndFrom: time(v.dndFrom), dndTo: time(v.dndTo),
@@ -1458,7 +1505,8 @@ function enableLoginOnFirstRun() {
 const UPDATE_EVERY = 6 * 60 * 60 * 1000;
 let updater = null, updateReady = "";
 function startUpdates() {
-  if (!app.isPackaged) return; // a source copy updates with git
+  // a source copy updates with git, also when BayhanWinUI.exe runs it through a resourcesapp link
+  if (!app.isPackaged || fs.existsSync(path.join(__dirname, "..", ".git"))) return;
   updater = require("electron-updater").autoUpdater;
   updater.logger = console;
   updater.on("update-downloaded", info => { updateReady = info.version; buildMenu(); send("updateReady", info.version); });
@@ -1820,12 +1868,18 @@ function syncBottomPanel() {
   bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); setTimeout(warmAudioCache, 8000); });
   bottomPanel.loadFile(page);
 }
+// a Windows tool started on its own; a missing one (no Windows Terminal) tries the fallback
+function launchTool(file, args, fallback) {
+  spawn(file, args, { detached: true, stdio: "ignore" })
+    .on("error", error => { if (fallback) fallback(); else console.warn(file, error.message); }).unref();
+  return true;
+}
 function openBottomMenu(view, anchor, target = null) {
   bottomMenu?.close();
   const panel = bottomPanel.getBounds();
   const work = targetDisplay().workArea;
-  const width = Math.min(view === "application" ? 248 : view === "context" ? 266 : 320, work.width);
-  const height = view === "application" ? (target?.pinKey ? 155 : 125) : view === "tray" ? 146 : view === "audio" ? 268 : 292;
+  const width = Math.min(view === "application" ? 248 : view === "context" ? 266 : view === "display" ? 300 : 320, work.width);
+  const height = view === "application" ? (target?.pinKey ? 155 : 125) : view === "tray" ? 146 : view === "audio" ? 268 : view === "display" ? 236 : view === "context" ? 455 : 292;
   const cursor = screen.getCursorScreenPoint();
   const left = Number.isFinite(anchor) ? panel.x + Math.min(panel.width, Math.max(0, anchor)) - width / 2 : cursor.x - 20;
   const x = Math.round(Math.max(work.x, Math.min(left, work.x + work.width - width)));
@@ -2011,6 +2065,14 @@ ipcMain.handle("start-menu", async (event, action, value) => {
       });
       return [...recent, ...found].slice(0, 8);
     }
+    case "settings-search": return typeof value === "string" ? settingsPages.match(value) : [];
+    case "settings-open": {
+      const uri = typeof value === "string" && settingsPages.uri(value);
+      if (!uri) return false;
+      close();
+      shell.openExternal(uri);
+      return true;
+    }
     case "open-recent": {
       const file = startFiles.get(value);
       if (!file) return false;
@@ -2138,15 +2200,30 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     backgroundApps.delete(entry.id);
     return "closed";
   }
+  if (fromMenu && action === "display-state") {
+    // Windows reports a cloned pair as one display, so only "extend" can be told apart here
+    const count = screen.getAllDisplays().length;
+    return { count, mode: count > 1 ? "extend" : null };
+  }
+  if (fromMenu && action === "project") {
+    if (!["internal", "clone", "extend", "external"].includes(id)) return false;
+    const done = await new Promise(resolve => execFile(path.join(process.env.SystemRoot || "C:/Windows", "System32", "DisplaySwitch.exe"), ["/" + id], { windowsHide: true, timeout: 8000 }, error => resolve(!error)));
+    if (done && bottomMenu && !bottomMenu.isDestroyed()) bottomMenu.close();
+    return done;
+  }
   if (fromMenu && action === "tray-size") {
     if (!Number.isInteger(id) || id < 80 || id > 280) return false;
     const bounds = bottomMenu.getBounds();
     if (bounds.height !== id) bottomMenu.setBounds({ ...bounds, height: id, y: bounds.y + bounds.height - id });
     return true;
   }
+  // the menu asks this as it opens, to show or hide its widgets item: answering must not close it
+  if (action === "capabilities") return { widgets: Number(os.release().split(".")[2]) >= 22000 };
   if (fromMenu) bottomMenu.close();
   switch (action) {
     case "audio": openBottomMenu("audio", id); return true;
+    case "display": openBottomMenu("display", id); return true;
+    case "display-settings": return shell.openExternal("ms-settings:display");
     case "context-menu": openBottomMenu("context"); return true;
     case "window-menu": {
       const target = dockEntries().find(item => id?.pinKey ? item.pinKey === id.pinKey : item.id === id?.id && item.handle === id.handle);
@@ -2161,6 +2238,12 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       spawn("taskmgr.exe", [], { detached: true, windowsHide: true })
         .on("error", error => console.warn("Görev Yöneticisi", error.message)).unref();
       return true;
+    // the rest of Windows' own Win+X list
+    case "this-pc": return launchTool("explorer.exe", ["shell:MyComputerFolder"]);
+    case "windows-settings": return shell.openExternal("ms-settings:");
+    case "device-manager": return launchTool("mmc.exe", ["devmgmt.msc"]);
+    case "terminal": return launchTool("wt.exe", [], () => launchTool("powershell.exe", []));
+    case "run": return launchTool("explorer.exe", ["shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}"]);
     case "hide-bottom":
       config.bottomPanel = false;
       saveConfig();
@@ -2279,7 +2362,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
 
 function sendBottomAppearance(target) {
   if (target && !target.isDestroyed()) {
-    target.webContents.send("bottom-appearance", { theme: config.themeBase, motion: config.motion, clockPanel: config.clockPanel, dockStyle: config.dockStyle, magnify: !!config.dockMagnify, collapsed: target === bottomPanel && bottomAutoHides() && !bottomExpanded });
+    target.webContents.send("bottom-appearance", { theme: config.themeBase, tone: studio.THEMES[config.themeBase]?.text ? "light" : "dark", motion: config.motion, clockPanel: config.clockPanel, dockStyle: config.dockStyle, magnify: !!config.dockMagnify, buttons: { search: config.dockButtonSearch, files: config.dockButtonFiles, display: config.dockButtonDisplay, tray: config.dockButtonTray, quick: config.dockButtonQuick, audio: config.dockButtonAudio }, collapsed: target === bottomPanel && bottomAutoHides() && !bottomExpanded });
   }
 }
 function sendBottomMedia() {
@@ -2311,14 +2394,53 @@ function dockEntries() {
 function sendDockWindows() {
   if (bottomPanel && !bottomPanel.isDestroyed()) bottomPanel.webContents.send("bottom-windows", dockEntries());
 }
+// Icons found once are kept on disk by program path, so the dock draws them at once after a restart
+// instead of a letter while PowerShell reads them again. A program updated with a new icon gets it
+// the next time its icon is read fresh.
+const ICON_STORE_MAX = 150;
+let iconStore = null, iconStoreSave;
+function storedIcons() {
+  if (iconStore) return iconStore;
+  iconStore = new Map();
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "dock-icons.json"), "utf8"));
+    for (const [file, icon] of Object.entries(saved)) if (typeof icon === "string" && icon.startsWith("data:image/")) iconStore.set(file, icon);
+  } catch {}
+  return iconStore;
+}
+function storeIcon(file, icon) {
+  if (!file || !icon) return;
+  const store = storedIcons(), key = file.toLowerCase();
+  if (store.get(key) === icon) return;
+  store.delete(key);
+  store.set(key, icon);
+  while (store.size > ICON_STORE_MAX) store.delete(store.keys().next().value);
+  clearTimeout(iconStoreSave);
+  iconStoreSave = setTimeout(() => fs.promises.writeFile(path.join(app.getPath("userData"), "dock-icons.json"),
+    JSON.stringify(Object.fromEntries(store))).catch(error => console.warn("icon store", error.message)), 2000);
+}
+const storedIcon = file => (file && storedIcons().get(file.toLowerCase())) || "";
+// a pin whose icon could not be read tries again a few times instead of keeping its letter
+const pinIconTries = new Map();
 function refreshPinIcons() {
   const keys = new Set(config.dockPins.map(pin => pin.key));
   for (const key of pinIcons.keys()) if (!keys.has(key)) pinIcons.delete(key);
   for (const pin of config.dockPins) {
     if (pinIcons.has(pin.key)) continue;
-    pinIcons.set(pin.key, "");
-    icons.forExecutable(pin.target || pin.link).then(icon => {
-      if (icon && pinIcons.has(pin.key)) { pinIcons.set(pin.key, icon); sendDockWindows(); }
+    const file = pin.target || pin.link;
+    pinIcons.set(pin.key, storedIcon(file));
+    // the program itself, then the shortcut (it can carry its own icon, and is all a Store app has)
+    icons.forExecutable(file).then(icon => icon || (pin.link && pin.link !== file ? icons.forExecutable(pin.link) : null)).then(icon => {
+      if (!pinIcons.has(pin.key)) return;
+      if (icon) {
+        pinIconTries.delete(pin.key);
+        storeIcon(file, icon);
+        if (pinIcons.get(pin.key) !== icon) { pinIcons.set(pin.key, icon); sendDockWindows(); }
+        return;
+      }
+      const tries = (pinIconTries.get(pin.key) || 0) + 1;
+      pinIconTries.set(pin.key, tries);
+      if (tries < 4 && !pinIcons.get(pin.key)) setTimeout(() => { pinIcons.delete(pin.key); refreshPinIcons(); }, tries * 4000);
     }).catch(() => {});
   }
 }
@@ -2333,13 +2455,15 @@ async function decorateWindows(list) {
     const key = keyFor(item);
     if (icons.has(key)) continue;
     if (icons.size >= 128) icons.delete(icons.keys().next().value);
-    const promise = Promise.resolve(windowIcons).then(result => bestDockIcon(result?.[item.id], item.path));
+    const promise = Promise.resolve(windowIcons).then(result => bestDockIcon(result?.[item.id], item.path))
+      .catch(() => null).then(icon => { storeIcon(item.path, icon); return icon || storedIcon(item.path) || null; });
     icons.set(key, promise);
     promise.then(icon => { if (!icon && icons.get(key) === promise) icons.delete(key); });
   }
-  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, path: item.path, name: item.name, icon: await icons.get(keyFor(item)) || "" })));
+  return Promise.all(list.map(async item => ({ id: item.id, title: item.title, handle: item.handle, path: item.path, name: item.name, icon: await icons.get(keyFor(item)) || storedIcon(item.path) })));
 }
-async function updateDockWindows(line) {
+let dockIconRetry;
+async function updateDockWindows(line, retry = 0) {
   let list;
   try { list = JSON.parse(line); } catch { return; }
   if (!Array.isArray(list)) return;
@@ -2349,11 +2473,17 @@ async function updateDockWindows(line) {
     dockWindows = entries;
     sendDockWindows();
   };
-  publish(list.map(({ id, title, handle, path, name }) => ({ id, title, handle, path, name, icon: existingIcons.get(id + ":" + handle) || "" })));
+  publish(list.map(({ id, title, handle, path, name }) => ({ id, title, handle, path, name, icon: existingIcons.get(id + ":" + handle) || storedIcon(path) })));
   if (!list.length) return;
   try {
     const entries = await decorateWindows(list);
-    if (seq === dockUpdate) publish(entries);
+    if (seq !== dockUpdate) return;
+    publish(entries);
+    // a window that came up without an icon (still starting, PowerShell slow): ask again a little later
+    if (entries.some(item => !item.icon) && retry < 3) {
+      clearTimeout(dockIconRetry);
+      dockIconRetry = setTimeout(() => { if (seq === dockUpdate) updateDockWindows(line, retry + 1); }, 2500 * (retry + 1));
+    }
   } catch (error) { console.warn("dock icons", error.message); }
 }
 
@@ -2445,6 +2575,14 @@ ipcMain.on("drawer-hover", (event, active) => {
   if (event.sender !== notificationDrawer?.webContents) return;
   drawerHovered = !!active;
   if (!drawerHovered && !notchRequestsDrawer) syncNotificationDrawer(false);
+});
+// the ✕ puts the panel away at once, also the one a new notification just brought up mid-game
+ipcMain.on("drawer-close", event => {
+  if (event.sender !== notificationDrawer?.webContents) return;
+  drawerNotificationUntil = 0;
+  drawerHovered = false;
+  clearTimeout(drawerHideTimer);
+  notificationDrawer.close();
 });
 ipcMain.on("drawer-open", (event, id) => {
   if (event.sender === notificationDrawer?.webContents && notificationHistory.some(item => item.id === id)) openNotification(id);

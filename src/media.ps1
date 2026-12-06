@@ -11,9 +11,11 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
   $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
   $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-function Await($op, [Type]$type) {
+# a player that never answers (a browser tab, at times) must not stall the watcher for good:
+# after a few seconds the call counts as no answer
+function Await($op, [Type]$type, [int]$ms = 4000) {
   $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
-  $t.Wait(-1) | Out-Null
+  if (-not $t.Wait($ms)) { return $null }
   $t.Result
 }
 
@@ -21,22 +23,32 @@ $MgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManag
 $PropsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
 $AsStreamForRead = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1 }
 $StreamType =[Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
-$mgr = Await ($MgrType::RequestAsync()) $MgrType
+$mgr = Await ($MgrType::RequestAsync()) $MgrType 15000
+if (-not $mgr) { exit } # helpers.ps1 starts the watcher again
 
 function Get-Spotify {
   $mgr.GetSessions() | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1
 }
 # which player to show: Spotify while it plays, else any other player that plays
 # (YouTube in a browser, VLC, Media Player...), else paused Spotify, else whatever Windows picks
+# chat apps open a media session for a message sound or a voice note; that is not music, and it
+# made the song card show for a WhatsApp message. Anything under 15 s is a sound, not a song.
+$Chat = 'WhatsApp|Telegram|Teams|Discord|Outlook|Slack|YourPhone|PhoneLink|Messenger|Signal'
+function Is-Music($x) {
+  if ($x.SourceAppUserModelId -match $Chat) { return $false }
+  $end = $x.GetTimelineProperties().EndTime.TotalSeconds
+  -not ($end -gt 0 -and $end -lt 15)
+}
 function Get-Player {
-  $all = @($mgr.GetSessions())
+  $all = @($mgr.GetSessions() | Where-Object { Is-Music $_ })
   $playing = { param($x) $x.GetPlaybackInfo().PlaybackStatus -eq 4 }
   $sp = $all | Where-Object { $_.SourceAppUserModelId -like '*Spotify*' } | Select-Object -First 1
   if ($sp -and (& $playing $sp)) { return $sp }
   $other = $all | Where-Object { (& $playing $_) } | Select-Object -First 1
   if ($other) { return $other }
   if ($sp) { return $sp }
-  $mgr.GetCurrentSession()
+  $current = $mgr.GetCurrentSession()
+  if ($current -and (Is-Music $current)) { $current } elseif ($all.Count) { $all[0] }
 }
 
 # "like": Spotify's own shortcut (Alt+Shift+B) sent to its window, then focus goes back
@@ -114,25 +126,50 @@ if ($Mode -ne "watch") {
   exit
 }
 
+# Spotify gives a 640 px cover, about 400 KB as text, and it goes to the notch with every line:
+# 300 px is plenty for the notch and the song card. A PNG from a browser comes out a JPEG too.
+Add-Type -AssemblyName System.Drawing
+$JpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+function Get-SmallCover([byte[]]$bytes, [int]$size = 300) {
+  try {
+    $in = New-Object System.IO.MemoryStream (, $bytes)
+    $src = [System.Drawing.Image]::FromStream($in)
+    $k = [Math]::Min(1, $size / [Math]::Max($src.Width, $src.Height))
+    $bmp = New-Object System.Drawing.Bitmap ([Math]::Max(1, [int]($src.Width * $k))), ([Math]::Max(1, [int]($src.Height * $k)))
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.DrawImage($src, 0, 0, $bmp.Width, $bmp.Height)
+    $g.Dispose(); $src.Dispose(); $in.Dispose()
+    $params = New-Object System.Drawing.Imaging.EncoderParameters 1
+    $params.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 86L
+    $out = New-Object System.IO.MemoryStream
+    $bmp.Save($out, $JpegCodec, $params); $bmp.Dispose()
+    , $out.ToArray()
+  } catch { , $bytes }
+}
+
 $lastKey = ""
 $art = $null
+$artUntil = [DateTime]::MinValue
 while ($true) {
   $s = Get-Player
+  $p = if ($s) { Await ($s.TryGetMediaPropertiesAsync()) $PropsType }
   if (-not $s) {
     Write-Output '{"active":false}'
-  } else {
-    $p = Await ($s.TryGetMediaPropertiesAsync()) $PropsType
+  } elseif ($p) {
     $key = "$($p.Title)|$($p.Artist)"
-    if ($key -ne $lastKey) { $lastKey = $key; $art = $null }
-    # Spotify often sets the thumbnail a moment after the title, so keep trying until we get bytes
-    if (-not $art -and $p.Thumbnail) {
+    if ($key -ne $lastKey) { $lastKey = $key; $art = $null; $artUntil = [DateTime]::Now.AddSeconds(8) }
+    # Spotify and browsers set the cover a moment after the title, and for that moment the old song's
+    # cover is still there: read it again each second for a while after a change, and later whenever
+    # there is none yet
+    if ($p.Thumbnail -and (-not $art -or [DateTime]::Now -lt $artUntil)) {
       $rs = Await ($p.Thumbnail.OpenReadAsync()) $StreamType
       if ($rs) {
         # PowerShell 5 can't resolve this overload on a COM object, so call it through reflection
         $st = $AsStreamForRead.Invoke($null, @($rs))
         $ms = New-Object System.IO.MemoryStream
         $st.CopyTo($ms); $st.Dispose()
-        if ($ms.Length -gt 0) { $art = "data:image/jpeg;base64," + [Convert]::ToBase64String($ms.ToArray()) }
+        if ($ms.Length -gt 0) { $art = "data:image/jpeg;base64," + [Convert]::ToBase64String((Get-SmallCover $ms.ToArray())) }
       }
     }
     $tl = $s.GetTimelineProperties()

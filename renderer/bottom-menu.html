@@ -10,7 +10,13 @@
 <main class="popover">
   <section id="context" hidden aria-label="Görev paneli menüsü">
     <h1>Görev paneli</h1>
+    <button data-action="this-pc">Bu bilgisayar</button>
     <button data-action="task-manager">Görev Yöneticisi</button>
+    <button data-action="windows-settings">Ayarlar</button>
+    <button data-action="device-manager">Aygıt Yöneticisi</button>
+    <button data-action="terminal">Terminal</button>
+    <button data-action="run">Çalıştır</button>
+    <hr>
     <button data-action="taskview">Görev görünümü</button>
     <button data-action="desktop">Masaüstünü göster</button>
     <button data-action="search">Uygulama ve dosya ara</button>
@@ -45,6 +51,17 @@
     <label>Giriş aygıtı<select id="inputs" disabled><option>Yükleniyor…</option></select></label>
     <p role="status" id="audio-status"></p>
     <button data-action="sound-settings">Windows ses ayarlarını aç</button>
+  </section>
+  <section id="display" hidden aria-label="Yansıt">
+    <h1>Yansıt</h1>
+    <div class="modes">
+      <button data-mode="internal"><svg viewBox="0 0 40 24" aria-hidden="true"><rect x="2" y="3" width="17" height="13" rx="2" class="on"/><rect x="21" y="3" width="17" height="13" rx="2" class="off"/></svg>Yalnızca bilgisayar ekranı</button>
+      <button data-mode="clone"><svg viewBox="0 0 40 24" aria-hidden="true"><rect x="2" y="3" width="17" height="13" rx="2" class="on"/><rect x="21" y="3" width="17" height="13" rx="2" class="on"/><path d="M7 10h7m13 0h7" class="mark"/></svg>Çoğalt</button>
+      <button data-mode="extend"><svg viewBox="0 0 40 24" aria-hidden="true"><rect x="2" y="3" width="17" height="13" rx="2" class="on"/><rect x="21" y="3" width="17" height="13" rx="2" class="on"/><path d="M15 10h10m-3-3 3 3-3 3" class="mark"/></svg>Genişlet</button>
+      <button data-mode="external"><svg viewBox="0 0 40 24" aria-hidden="true"><rect x="2" y="3" width="17" height="13" rx="2" class="off"/><rect x="21" y="3" width="17" height="13" rx="2" class="on"/></svg>Yalnızca ikinci ekran</button>
+    </div>
+    <p role="status" id="display-status"></p>
+    <button data-action="display-settings">Ekran ayarlarını aç</button>
   </section>
 </main>
 <script src="bottom-menu.js"></script>

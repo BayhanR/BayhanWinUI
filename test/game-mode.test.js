@@ -9,6 +9,10 @@ test("game telemetry targets the foreground game and excludes browsers", () => {
   assert.equal(detectGame({ ...target, app: "firefox" }, config), null);
   assert.equal(detectGame({ ...target, app: "unlisted" }, config), null);
   assert.equal(detectGame({ ...target, app: "steamgame", fgPath: "D:\\Steam\\steamapps\\common\\Game\\run.exe" }, config)?.pid, 123);
+  // a borderless library game that doesn't quite fill the screen: a game for hiding, not for telemetry
+  const windowed = { ...target, fullscreen: false, app: "steamgame", fgPath: "D:\\Steam\\steamapps\\common\\Game\\run.exe" };
+  assert.equal(detectGame(windowed, config, true)?.pid, 123);
+  assert.equal(detectGame(windowed, config), null);
 });
 test("FPS uses the dominant swap chain and blanks an empty interval", () => {
   const sample = frameSampler();

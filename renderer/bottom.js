@@ -19,7 +19,10 @@ function measure() {
   for (const child of bar.children) {
     if (child.hidden || (child === appList && !child.children.length)) continue;
     columns++;
-    controls += child === appList ? child.children.length * 39 + 2 : child.offsetWidth;
+    // margins count too: the divider's 3 px each side left the app strip short and cut off its last icon
+    const style = getComputedStyle(child);
+    controls += (child === appList ? child.children.length * 39 + 2 : child.offsetWidth) +
+      parseFloat(style.marginLeft) + parseFloat(style.marginRight);
   }
   api.action("measure", controls + Math.max(0, columns - 1) * 2 + 18);
 }
@@ -185,8 +188,14 @@ for (const button of bar.querySelectorAll("[data-action]")) {
     button.ondblclick = () => { clearTimeout(single); api.action("native-tray"); };
   } else button.onclick = invoke;
 }
-api.onAppearance(({theme, motion, clockPanel, collapsed}) => {
+api.onAppearance(({theme, motion, clockPanel, collapsed, tone, buttons}) => {
+  // buttons turned off in Settings › Sistem › Alt çubuktaki düğmeler
+  for (const [name, shown] of Object.entries(buttons || {})) {
+    const button = bar.querySelector(`[data-action="${name}"]`);
+    if (button) button.hidden = shown === false;
+  }
   document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.tone = tone || "dark";
   document.documentElement.dataset.motion = motion;
   document.documentElement.dataset.collapsed = String(!!collapsed);
   clock.closest("button").hidden = clockPanel === "top";

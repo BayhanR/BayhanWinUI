@@ -52,13 +52,11 @@ body {
 .notch.open { width: 640px; height: 150px; border-radius: 0 0 26px 26px; }
 /* hidden beats every other size (black hole, idle line): !important, not specificity */
 .notch.hidden { width: 0 !important; height: 0 !important; }
-/* floating glossy island: sits off the screen edge, fully rounded, with a glass sheen */
+/* floating island: sits off the screen edge, fully rounded, flat. The light rim and sheen it had
+   read as a glow around the edges and showed square at the corners */
 .notch {
   top: 6px; border-radius: 15px;
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,0) 60%),
-    var(--ink);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.07);
+  background: var(--ink);
 }
 .notch.toast { border-radius: 24px; }
 .notch.open { border-radius: 28px; }
@@ -161,7 +159,7 @@ body {
 .claude li:first-child { color: #e4e4e7; font-size: 12px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 
 /* Claude is waiting on a permission prompt: warm glow on the notch, pulsing dot */
-.notch[data-claude="waiting"] { box-shadow: 0 0 0 1px #ffb34066, 0 4px 18px #ffb34040; }
+.notch[data-claude="waiting"] { box-shadow: inset 0 0 0 1.5px #ffb34088; }
 .notch[data-claude="waiting"] .dot { background: var(--warn); box-shadow: 0 0 8px var(--warn); animation: pulse 1.2s ease-in-out infinite; }
 .notch[data-claude="waiting"] .claude em { color: var(--warn); font-weight: 600; }
 .notch[data-claude="done"] .claude em { color: var(--ok); }
@@ -977,3 +975,15 @@ button.link:hover { background: var(--secondary); }
 #prev:disabled, #next:disabled { opacity: .3; cursor: default; }
 /* paused: the cover in the closed pill dims, so it reads as stopped at a glance */
 .notch:not(.playing) .pill .art { opacity: .45; filter: grayscale(.7); transition: opacity .3s, filter .3s; }
+
+/* over a maximized browser the notch stays out of the way: gone, and back only for a song or a
+   notification, smaller and at the address bar so the tabs stay free. Opened on purpose (the
+   search shortcut) it is the normal notch in its normal place */
+.notch.in-browser { transition: width .55s var(--spring), height .55s var(--spring), border-radius .32s ease, top .3s var(--ease-out), scale .3s var(--ease-out), opacity .25s ease; }
+.notch.in-browser:not(.open) { top: 46px; }
+.notch.in-browser:not(.open):not(.toast) { opacity: 0; scale: .82; transform-origin: 50% 0; pointer-events: none; }
+
+/* the thread of ink that joins the screen edge and the notch while it drips down or is pulled back up */
+#drip { position: absolute; top: 0; left: 50%; width: 24px; height: 0; translate: -50% 0; background: var(--ink); border-radius: 0 0 999px 999px; pointer-events: none; opacity: 0; z-index: 0; }
+/* while a drop animation runs, it alone moves the notch: no slide, fade or shrink on top of it */
+.notch.dripping { scale: none !important; transform-origin: 50% 0 !important; transition: width .55s var(--spring), height .55s var(--spring), border-radius .32s ease !important; }
