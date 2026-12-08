@@ -25,6 +25,7 @@ const { loadNotes, saveNotes } = require("./notes");
 const windowGuard = require("./window-guard");
 const { projectToOpen } = require("./open-project");
 const universalSearch = require("./search");
+const searchMemory = require("./search-memory");
 const quickSettings = require("./quick-settings");
 const lidAwake = require("./lid-awake");
 const downloads = require("./downloads");
@@ -415,8 +416,25 @@ ipcMain.on("seek", (_, sec) => {
 
 // ---- mic / camera / screen capture in use + fullscreen apps ----
 let fullscreen = false, lastSystem = null; // the helper only reports changes: a reloaded page gets the last one
+// the dock helper says at once whether the window just switched to fills the screen; the system
+// watcher reads once a second and waits for two equal readings, so alt-tab out of a game or a
+// video brought the bars back a second or two late. Its readings for that window give way for a
+// moment, until its own debounce has caught up.
+let frontHint = null;
+const FRONT_HINT_MS = 2500;
+function withFrontHint(d) {
+  if (!frontHint || Date.now() > frontHint.until || d.fgPid !== frontHint.pid || d.fullscreen === frontHint.fills) return d;
+  return frontHint.fills ? { ...d, fullscreen: true } : { ...d, fullscreen: false, exclusiveFullscreen: false, gameFullscreen: false, fgCenter: null };
+}
+function frontSwitched(fills, pid) {
+  if (!Number.isInteger(pid) || pid < 1) return;
+  frontHint = { fills, pid, until: Date.now() + FRONT_HINT_MS };
+  if (!lastSystem || fullscreen === fills) return;
+  // a game's name and path come with the watcher's next reading; until then the screen-filling state is enough
+  onSystemLine(JSON.stringify({ ...lastSystem, fgPid: pid, app: "", fgPath: "", fullscreen: fills }));
+}
 function onSystemLine(l) {
-  let d; try { d = JSON.parse(l); } catch { return; }
+  let d; try { d = withFrontHint(JSON.parse(l)); } catch { return; }
   const foreground = lastSystem?.fgPid;
   lastSystem = d;
   send("system", d);
@@ -437,7 +455,10 @@ function onVolumeHudLine(line) {
   const shown = volumeHud.change(hudPrev, next);
   hudPrev = next;
   if (shown && config.volumeHud) send("volumeHud", shown);
+  if (typeof next.caps === "boolean" && next.caps !== capsLock) { capsLock = next.caps; send("caps", capsLock); }
 }
+// Caps Lock: only an icon in the closed notch while it is on; the page gets it again when it reloads
+let capsLock = false;
 // ---- media, system and the shown player's audio share one PowerShell (helpers.ps1) ----
 function startHelpers() {
   const helpers = spawn("powershell.exe", [...PS, path.join(__dirname, "helpers.ps1"), "-ParentPid", String(process.pid)], { windowsHide: true });
@@ -464,6 +485,19 @@ function gameBlocksNotch() {
 function toggleNotch() {
   if (!gameBlocksNotch()) send("toggle");
 }
+// A game that changes the screen's resolution while the notch is hidden can leave its page drawn
+// at an old, small size in the corner of the window (the notch then sits left of the middle).
+// Showing it again sets the window's size once more, one pixel off and back, so the page is laid
+// out at the window's real size.
+function refreshNotchSize() {
+  if (!win || win.isDestroyed()) return;
+  placeWindow(true);
+  const bounds = win.getBounds();
+  win.setBounds({ ...bounds, width: bounds.width + 1 });
+  win.setBounds(bounds);
+  appliedShape = null;
+  applyShape();
+}
 function applyVisibility() {
   if (!win || win.isDestroyed()) return;
   const game = gameMode.detectGame(lastSystem, config);
@@ -478,7 +512,7 @@ function applyVisibility() {
     syncNotificationDrawer(false);
     if (Date.now() >= drawerNotificationUntil) notificationDrawer?.close();
   }
-  else if (!hide && !win.isVisible()) { win.showInactive(); syncNotchWatch(); }
+  else if (!hide && !win.isVisible()) { win.showInactive(); refreshNotchSize(); syncNotchWatch(); }
   captureFor();
   syncBottomPanel();
 }
@@ -900,6 +934,25 @@ ipcMain.handle("search", async (_, q) => {
   searchResults = new Map(top.map(r => [r.id, r]));
   return top.map(({ id, title, sub, kind }) => ({ id, title, sub, kind }));
 });
+// recent searches and the most opened results, shown while the search box is still empty
+const searchMemoryFile = () => path.join(app.getPath("userData"), "search-memory.json");
+let searchMemoryCache = null;
+function searchMemoryStore() {
+  if (!searchMemoryCache) {
+    try { searchMemoryCache = searchMemory.valid(JSON.parse(fs.readFileSync(searchMemoryFile(), "utf8"))); } catch { searchMemoryCache = searchMemory.empty(); }
+  }
+  return searchMemoryCache;
+}
+function rememberSearch(query, result) {
+  searchMemoryCache = searchMemory.record(searchMemoryStore(), query, result);
+  fs.promises.writeFile(searchMemoryFile(), JSON.stringify(searchMemoryCache)).catch(e => console.warn("search memory", e.message));
+}
+ipcMain.handle("search-home", () => {
+  // a file that was moved or deleted since is not offered again
+  const frequent = searchMemory.frequent(searchMemoryStore(), 5, r => r.kind !== "file" || fs.existsSync(r.path));
+  searchResults = new Map(frequent.map(r => [r.id, r]));
+  return { queries: searchMemoryStore().queries, frequent: frequent.map(({ id, title, sub, kind }) => ({ id, title, sub, kind })) };
+});
 ipcMain.handle("search-icons", async (event, ids) => {
   if (event.sender !== win?.webContents || !Array.isArray(ids)) return [];
   const hits = ids.slice(0, 8).map(id => searchResults.get(id)).filter(result => result?.kind === "app" || result?.kind === "file");
@@ -1014,9 +1067,11 @@ function launchIndexedApp(entry) {
   if (entry.appId) spawn("explorer.exe", ["shell:AppsFolder" + String.fromCharCode(92) + entry.appId], { detached: true, windowsHide: true }).on("error", e => console.warn("open app", e.message)).unref();
   else shell.openPath(entry.file).then(err => err && console.warn("open app", err));
 }
-ipcMain.on("searchRun", (_, id) => {
+ipcMain.on("searchRun", (_, id, query, onlyRemember) => {
   const r = typeof id === "string" ? searchResults.get(id) : null;
   if (!r) return;
+  rememberSearch(query, r);
+  if (onlyRemember === true) return; // one of the notch's own panels, already opened there
   if (r.kind === "file") shell.openPath(r.path).then(err => err && console.warn("open file", err));
   else if (r.kind === "app") { launchIndexedApp(r); rememberApp(r.id); }
   else if (r.text !== undefined) { lastClip = r.text; clipboard.writeText(r.text).catch(e => console.warn("clipboard", e.message)); send("searchDone", "Kopyalandı"); }
@@ -1607,6 +1662,10 @@ app.whenReady().then(() => {
   powerMonitor.on("suspend", () => { stopGameMode(); helpers.pause("asleep"); devices.stop(); btConnect.stop(); });
   powerMonitor.on("resume", () => { helpers.resume("asleep"); startDevices(); });
   win.webContents.on("did-finish-load", () => {
+    if (capsLock) send("caps", true);
+    // the agents' own app icons for their "done" / "needs you" notices
+    Promise.all([icons.forStartApp(["Claude"]), icons.forStartApp(["Codex", "ChatGPT"])])
+      .then(([claude, codex]) => send("agentIcons", { claude, codex }));
     if (lastSystem) send("system", lastSystem);
     sendPower();
     iconFor = null; lastMediaLine = ""; readClaude({ force: true }); refreshSpotifyExtras(); send("timerLabel", timerLabel); send("timer", timerEnd); send("stopwatch", stopwatchStart); sendDnd(true); send("shelf", shelf); sendTheme(); lyricsNow.resend();
@@ -1658,7 +1717,7 @@ app.whenReady().then(() => {
   screen.on("display-removed", () => { buildMenu(); placeWindow(); });
   // resolution, scale or primary monitor changed with nothing plugged in. Sizes here are
   // already device-independent, so the zoom stays the size setting and isn't scaled again
-  screen.on("display-metrics-changed", () => { buildMenu(); placeWindow(true); });
+  screen.on("display-metrics-changed", () => { buildMenu(); if (win?.isVisible?.()) refreshNotchSize(); else placeWindow(true); });
   globalShortcut.register("Control+Alt+N", toggleNotch);
   globalShortcut.register("Control+Alt+M", nextScreen);
   applySearchHotkey();
@@ -1817,9 +1876,12 @@ function syncDockWorkArea() {
   helper.stdin.on("error", () => {});
   // the helper prints "start" when Win was pressed and released alone
   lines(helper.stdout, line => {
-    const [kind, value] = line.trim().split(" ");
+    const [kind, value, fills, pid] = line.trim().split(" ");
     if (kind === "start") startFromWindowsKey();
+    else if (kind === "done") windowRequestDone(value, fills === "1");
+    else if (kind === "click") clickedAt(Number(value), Number(fills));
     else if (kind === "active" || kind === "flash") windowEvent(kind, value);
+    if (kind === "active" && (fills === "0" || fills === "1")) frontSwitched(fills === "1", Number(pid));
   });
   syncWindowsKey();
   helper.once("error", error => console.warn("dock-work-area", error.message));
@@ -1874,6 +1936,17 @@ function launchTool(file, args, fallback) {
     .on("error", error => { if (fallback) fallback(); else console.warn(file, error.message); }).unref();
   return true;
 }
+// Start and the taskbar's menus fall back into the bar before the window goes (see "drop-down" in
+// start-menu.css); with motion off, or a window not on screen, they just close
+const closing = new WeakSet();
+function closeWithMotion(popup, ms = 260) {
+  if (!popup || popup.isDestroyed() || closing.has(popup)) return;
+  closing.add(popup);
+  if (config.motion === "off" || !popup.isVisible()) { popup.close(); return; }
+  popup.setIgnoreMouseEvents(true);
+  popup.webContents.send("menu-exit");
+  setTimeout(() => { if (!popup.isDestroyed()) popup.close(); }, ms);
+}
 function openBottomMenu(view, anchor, target = null) {
   bottomMenu?.close();
   const panel = bottomPanel.getBounds();
@@ -1898,7 +1971,7 @@ function openBottomMenu(view, anchor, target = null) {
   popup.setAlwaysOnTop(true, "floating");
   popup.webContents.on("did-finish-load", () => sendBottomAppearance(popup));
   popup.once("ready-to-show", () => popup.show());
-  popup.on("blur", () => popup.close());
+  popup.on("blur", () => closeWithMotion(popup, 240));
   popup.on("closed", () => {
     if (bottomMenu !== popup) return;
     bottomMenu = null;
@@ -1916,6 +1989,28 @@ function openBottomMenu(view, anchor, target = null) {
 // ---- BayhanWinUİ Start menu ----
 // Windows shortcuts go through the dock helper, which is already running with the key code
 // compiled: a PowerShell start per click took a second or two, and a second click shut Start again.
+// bring up or close a window from the dock: the dock helper answers in a few milliseconds; without
+// it (an auto-hidden dock next to the Windows taskbar) bottom-panel.ps1 starts for the one request
+const windowRequests = new Map();
+function windowRequestDone(handle, done) {
+  const waiting = windowRequests.get(handle);
+  if (!waiting) return;
+  windowRequests.delete(handle);
+  clearTimeout(waiting.timer);
+  waiting.resolve(done);
+}
+function windowRequest(kind, id, handle) {
+  const helper = dockWorkAreaHelper;
+  if (!helper || helper.stdin.writableEnded || !/^\d+$/.test(handle) || !Number.isInteger(id)) {
+    return runScript("bottom-panel.ps1", [kind, String(id), handle]);
+  }
+  windowRequestDone(handle, false); // an older request for the same window gives way
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { windowRequests.delete(handle); resolve(runScript("bottom-panel.ps1", [kind, String(id), handle])); }, 1500);
+    windowRequests.set(handle, { resolve, timer });
+    helper.stdin.write(`${kind}:${id}:${handle}\n`);
+  });
+}
 function pressWindowsKey(action) {
   if (dockWorkAreaHelper && !dockWorkAreaHelper.stdin.writableEnded) {
     dockWorkAreaHelper.stdin.write(`key:${action}\n`);
@@ -1971,7 +2066,49 @@ function rememberApp(id) {
   config.startRecentApps = next;
   saveConfig();
 }
+// Start's app icons are kept in start-icons.json: Start is a new window each time it opens, and
+// reading an icon from Windows can take a moment, so a search showed letters first and logos later.
+// A few seconds after launch the missing ones are read in the background, one at a time.
+// "-2": the first file held shortcut icons Windows gave as its plain arrow, read again now
+const startIconFile = () => path.join(app.getPath("userData"), "start-icons-2.json");
+let startIconCache = null, startIconSave = null, startIconWarm = null;
+function startIconStore() {
+  if (!startIconCache) {
+    startIconCache = new Map();
+    fs.rm(path.join(app.getPath("userData"), "start-icons.json"), { force: true }, () => {});
+    try {
+      const saved = JSON.parse(fs.readFileSync(startIconFile(), "utf8"));
+      for (const [key, icon] of Object.entries(saved)) if (typeof icon === "string" && icon.startsWith("data:image/")) startIconCache.set(key, icon);
+    } catch {}
+  }
+  return startIconCache;
+}
+async function startAppIcon(entry) {
+  const key = entry.file || entry.appId;
+  if (!key) return "";
+  const store = startIconStore();
+  if (store.has(key)) return store.get(key);
+  const icon = (entry.file && await icons.forNotification(entry.file)) || (entry.appId && await icons.forNotification(entry.appId)) || "";
+  if (icon) {
+    store.set(key, icon);
+    clearTimeout(startIconSave);
+    startIconSave = setTimeout(() => fs.promises.writeFile(startIconFile(), JSON.stringify(Object.fromEntries(store))).catch(() => {}), 2000);
+  }
+  return icon;
+}
+function warmStartIcons() {
+  if (startIconWarm || config.startMenu === "windows") return;
+  startIconWarm = (async () => {
+    for (const entry of [...appIndex]) {
+      if (app.isQuitting) return;
+      await startAppIcon(entry).catch(() => "");
+      await new Promise(done => setTimeout(done, 15)); // gently, between the other work
+    }
+  })().finally(() => { startIconWarm = null; });
+}
+app.whenReady().then(() => setTimeout(warmStartIcons, 6000));
 function startData() {
+  warmStartIcons();
   if (Date.now() - appIndexAt > 600000) refreshApps();
   indexStartApps();
   startFiles = new Map();
@@ -1989,7 +2126,7 @@ function startData() {
   };
 }
 function openStartMenu() {
-  if (startWindow && !startWindow.isDestroyed()) { startWindow.close(); return; }
+  if (startWindow && !startWindow.isDestroyed()) { closeWithMotion(startWindow); return; }
   if (Date.now() - startClosedAt < 300) return; // the click that closed it by taking focus away
   bottomMenu?.close();
   const work = targetDisplay().workArea;
@@ -2008,6 +2145,7 @@ function openStartMenu() {
   popup.once("ready-to-show", () => {
     popup.show();
     popup.focus();
+    watchClicks(true);
     // opened from the Win key the focus can be refused: the dock helper hands it over
     setTimeout(() => {
       if (popup.isDestroyed() || popup.isFocused() || !dockWorkAreaHelper || dockWorkAreaHelper.stdin.writableEnded) return;
@@ -2015,12 +2153,22 @@ function openStartMenu() {
       dockWorkAreaHelper.stdin.write(`focus:${handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE()}\n`);
     }, 60);
   });
-  popup.on("blur", () => { if (!popup.isDestroyed()) popup.close(); });
+  popup.on("blur", () => closeWithMotion(popup));
   popup.on("closed", () => {
-    if (startWindow === popup) startWindow = null;
+    if (startWindow === popup) { startWindow = null; watchClicks(false); }
     startClosedAt = Date.now();
   });
   popup.loadFile(page).catch(error => console.warn("start menu", error.message));
+}
+// a mouse press anywhere while Start is open: outside it, Start closes, whether or not it ever got focus
+function clickedAt(x, y) {
+  const popup = startWindow;
+  if (!popup || popup.isDestroyed() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const point = screen.screenToDipPoint({ x, y }), b = popup.getBounds();
+  if (point.x < b.x || point.y < b.y || point.x >= b.x + b.width || point.y >= b.y + b.height) closeWithMotion(popup);
+}
+function watchClicks(on) {
+  if (dockWorkAreaHelper && !dockWorkAreaHelper.stdin.writableEnded) dockWorkAreaHelper.stdin.write(`clicks:${on ? 1 : 0}\n`);
 }
 function startFromWindowsKey() {
   // over an exclusive fullscreen game our window can't show: let Windows have it
@@ -2031,7 +2179,7 @@ ipcMain.handle("start-menu", async (event, action, value) => {
   const popup = startWindow;
   if (!popup || popup.isDestroyed() || event.sender !== popup.webContents) return false;
   const entry = typeof value === "string" ? startEntries.get(startAliases.get(value) || value) : null;
-  const close = () => { if (!popup.isDestroyed()) popup.close(); };
+  const close = () => closeWithMotion(popup);
   switch (action) {
     case "data": return startData();
     case "icons": {
@@ -2039,8 +2187,7 @@ ipcMain.handle("start-menu", async (event, action, value) => {
       return Promise.all(value.slice(0, 24).filter(id => typeof id === "string").map(async id => {
         const app = startEntries.get(id), file = startFiles.get(id);
         if (file) return { id, ...await icons.forFile(file) };
-        const icon = app ? (app.file && await icons.forNotification(app.file)) || (app.appId && await icons.forNotification(app.appId)) || "" : "";
-        return { id, icon, thumb: false };
+        return { id, icon: app ? await startAppIcon(app) : "", thumb: false };
       }));
     }
     case "launch":
@@ -2179,8 +2326,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     const popup = bottomMenu;
     const target = windowMenuTarget;
     if (!target?.handle) return false;
-    const args = [action === "window-close" ? "close" : "activate", String(target.id), target.handle];
-    const done = await runScript("bottom-panel.ps1", args);
+    const done = await windowRequest(action === "window-close" ? "close" : "activate", target.id, target.handle);
     if (done && bottomMenu === popup) popup.close();
     return done === true;
   }
@@ -2219,7 +2365,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
   }
   // the menu asks this as it opens, to show or hide its widgets item: answering must not close it
   if (action === "capabilities") return { widgets: Number(os.release().split(".")[2]) >= 22000 };
-  if (fromMenu) bottomMenu.close();
+  if (fromMenu) closeWithMotion(bottomMenu, 240);
   switch (action) {
     case "audio": openBottomMenu("audio", id); return true;
     case "display": openBottomMenu("display", id); return true;
@@ -2280,7 +2426,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       if (!pin) return false;
       const item = dockEntries().find(entry => entry.pinKey === id);
       if (item?.handle) {
-        const focused = await runScript("bottom-panel.ps1", ["activate", String(item.id), item.handle]);
+        const focused = await windowRequest("activate", item.id, item.handle);
         return focused === true;
       }
       if (pin.link && await shell.openPath(pin.link) === "") return true;
@@ -2305,7 +2451,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     case "native-tray": bottomMenu?.close(); return runScript("tray-overflow.ps1", []);
     case "activate": {
       const target = dockWindows?.find(item => item.id === id?.id && item.handle === id.handle && /^\d+$/.test(item.handle));
-      return target ? runScript("bottom-panel.ps1", ["activate", String(target.id), target.handle]) : false;
+      return target ? windowRequest("activate", target.id, target.handle) : false;
     }
     case "new-instance": {
       // middle click: another window of the app, like the Windows taskbar

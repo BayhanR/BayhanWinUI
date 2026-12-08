@@ -1,6 +1,6 @@
 {
   "name": "bayhanwinui",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "BayhanWinUİ Windows masaüstü paneli",
   "main": "src/main.js",
   "license": "MIT",

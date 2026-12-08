@@ -1,5 +1,5 @@
 # Watches the system volume, mute, the default microphone's mute and (laptop screens only) brightness
-# and prints a JSON line whenever one changes: {"vol":0.42,"mute":false,"mic":false,"bright":55}
+# and Caps Lock, and prints a JSON line whenever one changes: {"vol":0.42,"mute":false,"mic":false,"bright":55,"caps":false}
 # (mic is null without a microphone, bright is null without a built-in screen).
 # Runs inside helpers.ps1 as the "H" watcher.
 $ErrorActionPreference = "SilentlyContinue"
@@ -56,7 +56,7 @@ while ($true) {
   if ([SysVolume]::Read(0, [ref]$v, [ref]$m)) {
     $mv = [single]0; $mm = $false
     $mic = if ([SysVolume]::Read(1, [ref]$mv, [ref]$mm)) { $mm.ToString().ToLower() } else { 'null' }
-    $line = '{"vol":' + [math]::Round($v, 3).ToString([Globalization.CultureInfo]::InvariantCulture) + ',"mute":' + $m.ToString().ToLower() + ',"mic":' + $mic + ',"bright":' + $(if ($null -eq $bright) { 'null' } else { $bright }) + '}'
+    $line = '{"vol":' + [math]::Round($v, 3).ToString([Globalization.CultureInfo]::InvariantCulture) + ',"mute":' + $m.ToString().ToLower() + ',"mic":' + $mic + ',"bright":' + $(if ($null -eq $bright) { 'null' } else { $bright }) + ',"caps":' + ([Console]::CapsLock).ToString().ToLower() + '}'
     if ($line -ne $last) { $last = $line; $line }
   }
   Start-Sleep -Milliseconds 130

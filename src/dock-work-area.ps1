@@ -104,6 +104,53 @@ public sealed class DockWorkArea : NativeWindow {
       if (joined) AttachThreadInput(mine, front, false);
     }
   }
+  [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+  [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+  [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr window, bool altTab);
+  [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+  // A dock button: "activate:<pid>:<handle>" brings the window up, "close:<pid>:<handle>" asks it to
+  // close. Answered with "done <handle> 1|0". bottom-panel.ps1 does the same, but a click had to wait
+  // for a new PowerShell to start and compile it first, about a second or two.
+  private static void WindowRequest(string value, bool close) {
+    var parts = value.Split(':');
+    long handle; uint processId;
+    if (parts.Length != 2 || !uint.TryParse(parts[0], out processId) || !long.TryParse(parts[1], out handle)) return;
+    var window = new IntPtr(handle);
+    bool done = false;
+    uint owner = 0;
+    uint target = IsWindow(window) ? GetWindowThreadProcessId(window, out owner) : 0;
+    if (target != 0 && owner == processId) {
+      if (close) done = PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+      else if (GetForegroundWindow() == window && !IsIconic(window)) done = true;
+      else {
+        // Windows lets only the process that had the last input change the window in front; the
+        // click went to the dock, not here. A press of a key no program uses counts as that input.
+        // It comes first: a minimized full-screen game restores itself only once it is let in front
+        keybd_event(0xE8, 0, 0, UIntPtr.Zero);
+        keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+        if (IsIconic(window)) ShowWindow(window, 9);
+        uint ignored;
+        uint front = GetWindowThreadProcessId(GetForegroundWindow(), out ignored), mine = GetCurrentThreadId();
+        bool joinedFront = front != 0 && front != mine && AttachThreadInput(mine, front, true);
+        bool joinedTarget = target != mine && target != front && AttachThreadInput(mine, target, true);
+        try {
+          BringWindowToTop(window);
+          SetForegroundWindow(window);
+        } finally {
+          if (joinedTarget) AttachThreadInput(mine, target, false);
+          if (joinedFront) AttachThreadInput(mine, front, false);
+        }
+        // still behind (a full-screen game in front, or one that stayed minimized): the way Alt+Tab
+        // switches, which also restores a minimized window
+        if (GetForegroundWindow() != window || IsIconic(window)) {
+          SwitchToThisWindow(window, true);
+          for (int i = 0; i < 10 && GetForegroundWindow() != window; i++) System.Threading.Thread.Sleep(20);
+        }
+        done = GetForegroundWindow() == window;
+      }
+    }
+    Print("done " + handle + " " + (done ? "1" : "0"));
+  }
   private static void PressWindowsKey(string action) {
     bool modern = Environment.OSVersion.Version.Build >= 22000;
     byte key;
@@ -164,12 +211,18 @@ public sealed class DockWorkArea : NativeWindow {
         if (windows && down) {
           if (!windowsDown) { windowsDown = true; windowsUsed = false; }
         } else if (windows && up) {
-          if (windowsDown && !windowsUsed) {
+          bool alone = windowsDown && !windowsUsed;
+          windowsDown = false;
+          if (alone) {
+            // Windows opens its own Start on a Win release that follows nothing else. A key sent
+            // from here lands after this release, too late: so the real release is held back and
+            // sent again behind an unused key, and Windows sees Win+key instead of Win alone
             keybd_event(0xE8, 0, 0, UIntPtr.Zero);
             keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+            keybd_event((byte)key.Key, 0, 2, UIntPtr.Zero);
             Print("start");
+            return new IntPtr(1);
           }
-          windowsDown = false;
         } else if (windowsDown && down) windowsUsed = true;
       }
     }
@@ -228,10 +281,30 @@ public sealed class DockWorkArea : NativeWindow {
     return new AppBarData { Size = Marshal.SizeOf(typeof(AppBarData)), Window = Handle, Callback = callback, Edge = BottomEdge };
   }
   // Shell hook: which window is in front and which one flashes for attention, as they happen.
-  // Lines on stdout: "active <handle>", "flash <handle>".
+  // Lines on stdout: "active <handle> <1 fullscreen, 0 not, - ours> [pid]", "flash <handle>".
   [DllImport("user32.dll")] private static extern bool RegisterShellHookWindow(IntPtr window);
   [DllImport("user32.dll")] private static extern bool DeregisterShellHookWindow(IntPtr window);
   private uint shellMessage;
+  [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
+  [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
+  private static int ownerPid;
+  // the window that came to the front covers its whole screen (a game, a fullscreen video): "1",
+  // else "0", and "-" for our own windows. Sent with each switch, the dock need not wait for the
+  // system watcher's next reading to hide or come back. The same test as system.ps1's Fullscreen.
+  private static string FillsScreen(IntPtr window) {
+    if (window == IntPtr.Zero) return "0";
+    uint processId;
+    GetWindowThreadProcessId(window, out processId);
+    if ((int)processId == ownerPid) return "-";
+    if (IsZoomed(window) && (GetWindowLong(window, -16) & 0x00C00000) == 0x00C00000) return "0";
+    string name = ClassOf(window);
+    if (name == "Progman" || name == "WorkerW" || name == "Shell_TrayWnd") return "0";
+    Rect rect;
+    var monitor = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+    if (!GetWindowRect(window, out rect) || !GetMonitorInfo(MonitorFromWindow(window, 2), ref monitor)) return "0";
+    var screen = monitor.Bounds;
+    return rect.Left <= screen.Left && rect.Top <= screen.Top && rect.Right >= screen.Right && rect.Bottom >= screen.Bottom ? "1 " + processId : "0 " + processId;
+  }
   private static void Print(string line) {
     Console.Out.WriteLine(line);
     Console.Out.Flush();
@@ -239,17 +312,43 @@ public sealed class DockWorkArea : NativeWindow {
   private void WatchWindows() {
     shellMessage = RegisterWindowMessage("SHELLHOOK");
     if (shellMessage != 0) RegisterShellHookWindow(Handle);
-    Print("active " + GetForegroundWindow().ToInt64());
+    var front = GetForegroundWindow();
+    Print("active " + front.ToInt64() + " " + FillsScreen(front));
   }
   private void UnwatchWindows() {
     if (shellMessage != 0) DeregisterShellHookWindow(Handle);
   }
+  // While our Start menu is open ("clicks:1"), every mouse button press prints "click <x> <y>" in
+  // screen pixels. Start opened from the Win key may never get focus, so it would not close on
+  // losing it; a press outside its bounds closes it instead. Off again with "clicks:0".
+  private delegate IntPtr MouseProc(int code, IntPtr message, IntPtr info);
+  [DllImport("user32.dll", EntryPoint = "SetWindowsHookEx")] private static extern IntPtr SetMouseHook(int id, MouseProc proc, IntPtr module, uint thread);
+  private const int WatchClicksMessage = 0x8001;
+  private static IntPtr barHandle;
+  private MouseProc onMouse;
+  private IntPtr mouseHook;
+  private IntPtr OnMouse(int code, IntPtr message, IntPtr info) {
+    int kind = message.ToInt32();
+    if (code >= 0 && (kind == 0x201 || kind == 0x204 || kind == 0x207)) Print("click " + Marshal.ReadInt32(info) + " " + Marshal.ReadInt32(info, 4));
+    return CallNextHookEx(mouseHook, code, message, info);
+  }
+  private void WatchClicks(bool on) {
+    if (on == (mouseHook != IntPtr.Zero)) return;
+    if (on) {
+      onMouse = OnMouse;
+      using (var process = Process.GetCurrentProcess()) mouseHook = SetMouseHook(14, onMouse, GetModuleHandle(process.MainModule.ModuleName), 0);
+    } else {
+      UnhookWindowsHookEx(mouseHook);
+      mouseHook = IntPtr.Zero;
+    }
+  }
   protected override void WndProc(ref Message message) {
+    if (message.Msg == WatchClicksMessage) WatchClicks(message.WParam != IntPtr.Zero);
     if (shellMessage != 0 && (uint)message.Msg == shellMessage) {
       int code = message.WParam.ToInt32() & 0x7FFF;
       bool flash = message.WParam.ToInt32() == 0x8006;
       if (flash) Print("flash " + message.LParam.ToInt64());
-      else if (code == 4) Print("active " + message.LParam.ToInt64());
+      else if (code == 4) Print("active " + message.LParam.ToInt64() + " " + FillsScreen(message.LParam));
     }
     if ((uint)message.Msg == callback && message.WParam == IntPtr.Zero) dirty = true;
     base.WndProc(ref message);
@@ -295,6 +394,7 @@ public sealed class DockWorkArea : NativeWindow {
   public static void Run(int ownerId, long dockHandle, int flags) {
     try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
     var dock = new IntPtr(dockHandle);
+    ownerPid = ownerId;
     using (var owner = Process.GetProcessById(ownerId))
     using (var timer = new System.Windows.Forms.Timer { Interval = 600 }) {
       var stop = Task.Run(() => {
@@ -304,12 +404,16 @@ public sealed class DockWorkArea : NativeWindow {
           if (line.StartsWith("key:")) PressWindowsKey(line.Substring(4));
           else if (line.StartsWith("winkey:")) takeWindowsKey = line == "winkey:1";
           else if (line.StartsWith("focus:")) Focus(line.Substring(6));
+          else if (line.StartsWith("activate:")) WindowRequest(line.Substring(9), false);
+          else if (line.StartsWith("clicks:") && barHandle != IntPtr.Zero) PostMessage(barHandle, WatchClicksMessage, new IntPtr(line == "clicks:1" ? 1 : 0), IntPtr.Zero);
+          else if (line.StartsWith("close:")) WindowRequest(line.Substring(6), true);
           else if (line.StartsWith("game:")) gaming = line == "game:1";
           else if (int.TryParse(line, out next) && next >= 0 && next <= 3) Interlocked.Exchange(ref flags, next);
         }
       });
       var bar = new DockWorkArea();
       bar.CreateHandle(new CreateParams());
+      barHandle = bar.Handle;
       try {
         timer.Tick += (sender, args) => {
           if (stop.IsCompleted || owner.HasExited || !IsWindow(dock)) Application.ExitThread();
@@ -329,6 +433,7 @@ public sealed class DockWorkArea : NativeWindow {
         timer.Stop();
         bar.UnwatchShell();
         bar.UnwatchKeys();
+        bar.WatchClicks(false);
         bar.UnwatchWindows();
         bar.Remove();
         bar.SetTaskbarsHidden(false);

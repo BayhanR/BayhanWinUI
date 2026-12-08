@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld("bottomBar", {
   onStart: fn => ipcRenderer.on("start-data", (_, value) => fn(value)),
 });
 
+// Start and the taskbar's menus: main says when one is about to close, so it can fall back into the bar first
+if (/\/(start-menu|bottom-menu)\.html$/.test(location.pathname)) {
+  ipcRenderer.on("menu-exit", () => document.documentElement.classList.add("leaving"));
+}
 if (location.pathname.endsWith("/bottom.html")) {
   let overDock = false;
   function markDropTarget(active) {
@@ -17,9 +21,32 @@ if (location.pathname.endsWith("/bottom.html")) {
     document.querySelector(".bar")?.classList.toggle("pin-drop-target", active);
     if (active) ipcRenderer.invoke("bottom-panel", "dock-hover", true);
   }
+  // Like the Windows taskbar: a file held over an open app's button for a moment brings that window
+  // to the front, so the file can be dropped into it (a photo into Claude, a document into Word).
+  // Only programs and their shortcuts are pinned when dropped on the dock; a photo or a document
+  // gets no "drop here" highlight, so it does not look as if it would be pinned.
+  let hoverButton = null, hoverTimer = null;
+  function hoverApp(button) {
+    if (button === hoverButton) return;
+    hoverButton?.classList.remove("drop-raise");
+    clearTimeout(hoverTimer);
+    hoverButton = button;
+    if (!button) return;
+    button.classList.add("drop-raise");
+    hoverTimer = setTimeout(() => {
+      ipcRenderer.invoke("bottom-panel", "activate", { id: Number(button.dataset.id), handle: button.dataset.handle });
+    }, 550);
+  }
+  // while dragging only the kind of each file is known, not its name: a program or a shortcut has
+  // no picture, text or media type
+  const mayBeApp = transfer => !transfer.items || Array.from(transfer.items).some(item => item.kind === "file" &&
+    (!item.type || /^application\/(x-msdownload|x-ms-shortcut|octet-stream)$/.test(item.type)));
   document.addEventListener("dragover", event => {
     const transfer = event.dataTransfer;
     if (!transfer?.types.includes("Files") && !transfer?.files.length) return;
+    const button = event.target?.closest?.("button.window");
+    hoverApp(button && /^\d+$/.test(button.dataset.handle || "") ? button : null);
+    if (!mayBeApp(transfer)) return; // not ours to take: the cursor says so
     event.preventDefault();
     // Explorer usually offers copy or copyMove. Select an operation it allows.
     transfer.dropEffect = transfer.effectAllowed.toLowerCase().includes("copy") ||
@@ -27,10 +54,11 @@ if (location.pathname.endsWith("/bottom.html")) {
     markDropTarget(true);
   }, true);
   document.addEventListener("dragleave", event => {
-    if (!event.relatedTarget) markDropTarget(false);
+    if (!event.relatedTarget) { markDropTarget(false); hoverApp(null); }
   }, true);
   document.addEventListener("drop", event => {
     markDropTarget(false);
+    hoverApp(null);
     if (!event.dataTransfer?.files.length) return;
     event.preventDefault();
     const paths = Array.from(event.dataTransfer.files, file => webUtils.getPathForFile(file)).filter(Boolean);

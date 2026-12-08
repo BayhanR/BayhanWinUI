@@ -43,6 +43,16 @@ test("a dropped app stays on the dock after closing, and Start routes to Windows
   assert.equal(transfer.dropEffect, "copy");
   events.get("drop")({ dataTransfer: transfer, preventDefault() {} });
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(["bottom-panel", "pin-files", [shortcutPath]]));
+  // a photo on its way to an app's window is not taken for pinning: no drop effect, no highlight
+  let taken = false;
+  const photo = { types: ["Files"], files: [{ name: "shot.png" }], items: [{ kind: "file", type: "image/png" }], effectAllowed: "copyMove" };
+  events.get("dragover")({ dataTransfer: photo, preventDefault() { taken = true; } });
+  assert.equal(taken, false);
+  assert.equal(photo.dropEffect, undefined);
+  // a shortcut has no media type while it is dragged: still taken
+  const link = { types: ["Files"], files: [file], items: [{ kind: "file", type: "" }], effectAllowed: "copyMove" };
+  events.get("dragover")({ dataTransfer: link, preventDefault() { taken = true; } });
+  assert.equal(taken, true);
 });
 
 test("windows of one app share a button, Store apps and idle pins keep their own", () => {

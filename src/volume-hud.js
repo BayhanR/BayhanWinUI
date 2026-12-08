@@ -1,11 +1,11 @@
 // Turns the readings from volume-hud.ps1 into HUD events.
-// A reading is {vol 0..1, mute, mic: muted|null, bright 0..100|null}.
+// A reading is {vol 0..1, mute, mic: muted|null, bright 0..100|null} and caps (Caps Lock on) when the helper sent it.
 function parse(line) {
   let r;
   try { r = JSON.parse(line); } catch { return null; }
   if (!r || typeof r.vol !== "number" || !Number.isFinite(r.vol)) return null;
   const bright = typeof r.bright === "number" && Number.isFinite(r.bright) ? Math.min(100, Math.max(0, r.bright)) : null;
-  return { vol: Math.min(1, Math.max(0, r.vol)), mute: !!r.mute, mic: typeof r.mic === "boolean" ? r.mic : null, bright };
+  return { vol: Math.min(1, Math.max(0, r.vol)), mute: !!r.mute, mic: typeof r.mic === "boolean" ? r.mic : null, bright, ...(typeof r.caps === "boolean" && { caps: r.caps }) };
 }
 
 // what the HUD should show for a new reading, or null when nothing the user did changed.

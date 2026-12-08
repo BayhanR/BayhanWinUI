@@ -328,6 +328,9 @@ button.play svg { width: 22px; height: 22px; }
 .tools button svg { width: 14px; height: 14px; }
 .tools button[aria-pressed="true"] { color: #bf8cff; background: #bf8cff22; }
 .moon { width: 11px; height: 11px; fill: #bf8cff; flex: none; }
+/* Caps Lock on: a small arrow in the closed pill, no words; it springs in and the pill widens with it */
+.pill .caps { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--text); stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+.pill .caps path:first-child { fill: color-mix(in srgb, var(--text) 18%, transparent); }
 
 /* clipboard / shelf panels cover the music side */
 .panel { position: absolute; inset: -12px -7px -10px -16px; padding: 10px 12px 8px 16px; background: var(--ink); z-index: 3; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
@@ -357,7 +360,7 @@ button.link:hover { color: var(--text); }
 .notch.idle:not(.open):not(.toast):not(.bh) { width: 90px; height: 7px; border-radius: 0 0 5px 5px; }
 .notch.idle:not(.open):not(.toast):not(.bh) .pill { opacity: 0; }
 /* quiet (nothing playing, not charging, Claude idle): black pill with only the dot, centred */
-.notch.quiet .pill > :not(.dot):not(.pet):not(.petsay):not(.ptime):not(#pillBatt) { display: none; }
+.notch.quiet .pill > :not(.dot):not(.pet):not(.petsay):not(.ptime):not(#pillBatt):not(.caps) { display: none; }
 /* the time, always in the closed pill */
 .pill .art:not([src]), .pill .chip:empty { display: none; }
 .pill .ptime { flex: none; font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -963,9 +966,25 @@ button.link:hover { background: var(--secondary); }
 .search-app-icon img { width: 19px; height: 19px; object-fit: contain; }
 .search-app-icon.thumb { width: 30px; height: 30px; margin-right: 6px; overflow: hidden; }
 .search-app-icon.thumb img { width: 30px; height: 30px; object-fit: cover; }
+#searchList .search-head { padding: 7px 8px 3px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+#searchList .search-head:first-child { padding-top: 2px; }
+.search-app-icon.recent { background: none; }
+.search-app-icon.recent svg { width: 15px; height: 15px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; }
 
 /* A new song: the pill grows only to a small card with the cover, not the whole panel. */
 .notch.toast.song-toast { width: min(330px, calc(100vw - 8px)); }
+/* music paused or stopped: no words, the cover and the player's own buttons, ⏮ ▶ ⏭, where ▶ turns into ⏸ (or ■) */
+.notch.toast.song-toast.trans-toast { width: 188px; }
+.trans-toast .tmeta { display: none; }
+.trans-toast .toastv { align-items: center; padding: 0 20px 0 10px; gap: 16px; }
+.trans-toast .badge { width: 32px; height: 32px; border-radius: 8px; }
+.trans-toast .badge img { border-radius: 8px; }
+.ttrans { display: flex; align-items: center; gap: 14px; }
+.ttrans[hidden] { display: none; }
+.ttrans svg { fill: var(--text); stroke: var(--text); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.ttrans .tprev, .ttrans .tnext { width: 15px; height: 15px; opacity: .55; }
+.tmid { position: relative; width: 22px; height: 22px; }
+.tmid svg { position: absolute; inset: 0; width: 22px; height: 22px; opacity: 0; }
 .song-toast .badge { width: 40px; height: 40px; border-radius: 9px; overflow: visible; }
 .song-toast .badge img { object-fit: cover; border-radius: 9px; backface-visibility: hidden; }
 /* covers turn over in place; the open player's cover needs room for the turn */

@@ -2,7 +2,7 @@
 //  - Phone Link mirrored apps: the phone app's icon file named in the toast
 //  - Store apps (AUMID "Family!App"): logo from the package's AppxManifest
 //  - Desktop apps: icon of their Start Menu shortcut / exe
-const { app, nativeImage } = require("electron");
+const { app, nativeImage, shell } = require("electron");
 const { execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -11,9 +11,14 @@ const cache = new Map();
 let index = null, indexAt = 0, indexRequest = null;
 
 // one PowerShell call: Start Menu apps + installed Store packages
+// an old list is still good to answer with: it is refreshed in the background instead of making
+// every icon wait for a new PowerShell
 function loadIndex() {
-  if (index && Date.now() - indexAt < 10 * 60 * 1000) return Promise.resolve(index);
-  if (indexRequest) return indexRequest;
+  if (index && Date.now() - indexAt >= 10 * 60 * 1000 && !indexRequest) fetchIndex();
+  if (index) return Promise.resolve(index);
+  return indexRequest || fetchIndex();
+}
+function fetchIndex() {
   const cmd = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $ErrorActionPreference='SilentlyContinue'; @{ apps = @(Get-StartApps | Select-Object Name, AppID); pkgs = @(Get-AppxPackage | Select-Object PackageFamilyName, InstallLocation) } | ConvertTo-Json -Depth 3 -Compress";
   indexRequest = new Promise(resolve => {
     execFile("powershell.exe", ["-NoProfile", "-Command", cmd], { windowsHide: true, maxBuffer: 32 << 20 }, (err, out) => {
@@ -26,8 +31,21 @@ function loadIndex() {
 
 const toUrl = img => (img && !img.isEmpty() ? img.resize({ width: 64, height: 64, quality: "best" }).toDataURL() : null);
 const fromFile = p => { try { return fs.existsSync(p) ? toUrl(nativeImage.createFromPath(p)) : null; } catch { return null; } };
-async function fromShell(p) {
+async function shellIcon(p) {
   try { return toUrl(await app.getFileIcon(p, { size: "large" })); } catch { return null; }
+}
+// Windows hands back the plain "shortcut" icon for a .lnk, not the app's: follow it to the icon it
+// names or the program it starts
+async function fromShell(p) {
+  if (/\.lnk$/i.test(p)) {
+    try {
+      const link = shell.readShortcutLink(p);
+      const source = [link.icon, link.target].find(f => f && path.isAbsolute(f) && !/\.lnk$/i.test(f) && fs.existsSync(f));
+      const icon = source && (/\.(ico|png)$/i.test(source) ? fromFile(source) : await shellIcon(source));
+      if (icon) return icon;
+    } catch {}
+  }
+  return shellIcon(p);
 }
 
 // manifest logo like "Assets\Square44x44Logo.png" exists on disk as scaled variants
@@ -47,6 +65,12 @@ function packageLogo(dir) {
   return pick ? fromFile(path.join(folder, pick)) : fromFile(full);
 }
 
+function urlIcon(file) {
+  try {
+    const icon = fs.readFileSync(file, "utf8").match(/^IconFile=(.+)$/im)?.[1]?.trim();
+    return icon && path.isAbsolute(icon) && fs.existsSync(icon) ? icon : null;
+  } catch { return null; }
+}
 async function shortcutFor(name) {
   const roots = [
     path.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs"),
@@ -58,7 +82,7 @@ async function shortcutFor(name) {
     for (const e of list) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) { const r = walk(p); if (r) return r; }
-      else if (e.name.toLowerCase() === `${name.toLowerCase()}.lnk`) return p;
+      else if ([`${name.toLowerCase()}.lnk`, `${name.toLowerCase()}.url`].includes(e.name.toLowerCase())) return p;
     }
     return null;
   };
@@ -74,6 +98,11 @@ async function resolve(aumid, xml) {
   const phoneIcon = xml.match(/src="file:\/\/\/([^"]+app_icons[^"]+)"/)?.[1];
   if (phoneIcon) return fromFile(decodeURIComponent(phoneIcon));
 
+  // a shortcut or a program on disk: its icon straight away, without the list of installed apps
+  if (path.isAbsolute(aumid) && fs.existsSync(aumid)) return fromShell(aumid);
+  // File Explorer has no shortcut of its own in the Start menu
+  if (aumid === "Microsoft.Windows.Explorer") return fromShell(path.join(process.env.WINDIR || "C:\\Windows", "explorer.exe"));
+
   const guid = aumid.match(/^(\{[0-9A-F-]+\})\\(.+)$/i);
   if (guid && KNOWN_FOLDERS[guid[1].toUpperCase()]) return fromShell(path.join(KNOWN_FOLDERS[guid[1].toUpperCase()], guid[2]));
 
@@ -86,6 +115,9 @@ async function resolve(aumid, xml) {
   const entry = idx.apps.find(a => a.AppID === aumid);
   if (entry) {
     const lnk = await shortcutFor(entry.Name);
+    // a Steam or Epic game is an internet shortcut (.url) whose IconFile names its icon
+    const iconFile = lnk?.toLowerCase().endsWith(".url") && urlIcon(lnk);
+    if (iconFile) return (await fromShell(iconFile)) || fromFile(iconFile);
     if (lnk) return fromShell(lnk);
   }
   if (fs.existsSync(aumid)) return fromShell(aumid);
@@ -111,6 +143,25 @@ function forSpotify() {
     }));
   }
   return cache.get("spotify");
+}
+
+// an installed app's own icon by its name in the Start menu, the first of the names that is
+// installed: the Claude app for Claude's notices, Codex (or ChatGPT) for Codex's
+function forStartApp(names) {
+  const key = "start:" + names.join("|").toLowerCase();
+  if (!cache.has(key)) {
+    cache.set(key, (async () => {
+      const idx = await loadIndex();
+      const apps = [].concat(idx.apps || []);
+      for (const name of names) {
+        const entry = apps.find(a => String(a?.Name || "").toLowerCase() === name.toLowerCase());
+        const icon = entry && await resolve(String(entry.AppID || ""), "");
+        if (icon) return icon;
+      }
+      return null;
+    })().catch(() => null));
+  }
+  return cache.get(key);
 }
 
 async function forExecutable(file) {
@@ -144,4 +195,4 @@ function forFile(file) {
   return fileCache.get(file);
 }
 
-module.exports = { forNotification, forSpotify, forExecutable, forFile, PREVIEW };
+module.exports = { forNotification, forSpotify, forStartApp, forExecutable, forFile, PREVIEW };

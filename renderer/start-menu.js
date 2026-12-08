@@ -27,14 +27,16 @@ async function flushIcons() {
   const batch = [...iconQueue].slice(0, 24);
   for (const id of batch) iconQueue.delete(id);
   if (!batch.length) return;
-  const result = await api.start("icons", batch).catch(() => []);
-  const found = new Map((Array.isArray(result) ? result : []).map(item => [item.id, item]));
-  for (const id of batch) {
-    const icon = found.get(id)?.icon ? { src: found.get(id).icon, thumb: !!found.get(id).thumb } : null;
+  // one request per icon: each logo shows as soon as it is ready, and one slow icon (a game
+  // that needs the list of installed apps) no longer holds back the rest of the batch
+  await Promise.all(batch.map(async id => {
+    const result = await api.start("icons", [id]).catch(() => []);
+    const hit = Array.isArray(result) ? result[0] : null;
+    const icon = hit?.icon ? { src: hit.icon, thumb: !!hit.thumb } : null;
     icons.set(id, icon);
     if (icon) for (const set of iconWaiters.get(id) || []) set(icon);
     iconWaiters.delete(id);
-  }
+  }));
   if (iconQueue.size) flushIcons();
 }
 const visible = new IntersectionObserver(entries => {

@@ -87,7 +87,17 @@ window.addEventListener("blur", () => {
   if (!notch.matches(":hover")) hovering = false;
   window.bridge.hover(hovering); // the hotkey made the window take mouse clicks; back to click-through unless the pointer is on it
   clearTimeout(hoverTimer);
-  if (!perms.length) setOpen(false);
+  // a click elsewhere is a clear "done": it closes even while the search keeps the notch held open
+  // (holdOpen), and the notch shrinks back to the pill with its usual animation
+  if (perms.length) return;
+  // Windows can take focus away for an instant while the window is still coming up: close only
+  // if it stayed away
+  setTimeout(() => {
+    if (document.hasFocus() || perms.length) return;
+    holdUntil = 0;
+    clearTimeout(holdTimer);
+    setOpen(false, true);
+  }, 120);
 });
 window.bridge.onNotchLeave?.(() => {
   hovering = false;
@@ -107,9 +117,13 @@ window.bridge.onToggle(() => {
 // agent and build news show as a pop-up the size of the news, like a notification; clicking it
 // opens the whole notch. Only a permission question opens it fully by itself.
 const AGENT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></svg>';
+// Claude and Codex notices wear the installed app's own icon; the drawn mark is only for when it isn't installed
+let agentIcons = {};
+window.bridge.onAgentIcons?.(icons => { agentIcons = icons || {}; });
 function notice(app, title, body, color = "#c96f4a") {
   if (notch.classList.contains("open")) return; // already in view
-  toast({ app, title, body, svg: AGENT_SVG, color, expand: true, ms: 4500 });
+  const icon = agentIcons[String(app).toLowerCase()];
+  toast({ app, title, body, ...(icon ? { icon } : { svg: AGENT_SVG, color }), expand: true, ms: 4500 });
 }
 
 // ---- toasts: notifications, battery, timer; one at a time ----
@@ -169,6 +183,13 @@ function nextToast() {
   notch.style.setProperty("--toast-h", Math.max(62, notch.querySelector(".tmeta").scrollHeight + 20) + "px");
   copy.tabIndex = copy.scrollHeight > copy.clientHeight ? 0 : -1;
   notch.classList.toggle("song-toast", !!t.song);
+  notch.classList.toggle("trans-toast", !!t.transport);
+  $("tTrans").hidden = !t.transport;
+  if (t.transport) {
+    notch.style.setProperty("--toast-h", "52px");
+    $("tTrans").setAttribute("aria-label", `${t.app}: ${t.title}`); // the words stay for screen readers only
+    playTransport(t.transport);
+  }
   notch.classList.add("toast");
   current = t;
   const end = () => {
@@ -177,6 +198,29 @@ function nextToast() {
     endToast();
   };
   toastTimer = setTimeout(end, t.ms || Math.min(12000, 4500 + 40 * (t.body || "").length)); // longer text stays longer
+}
+// ⏮ and ⏭ come out from the middle one after the other, then ▶ spins away into ⏸ (■ when the music stopped)
+function playTransport(kind) {
+  const box = $("tTrans"), pick = name => box.querySelector(name);
+  const end = pick(kind === "stopped" ? ".tstop" : ".tpause");
+  for (const el of box.querySelectorAll("svg")) { el.getAnimations().forEach(a => a.cancel()); el.style.opacity = ""; }
+  if (motionOff()) { end.style.opacity = "1"; return; }
+  const spring = "cubic-bezier(.2,.9,.3,1.15)", timing = (duration, delay = 0) => ({ duration, delay, easing: spring, fill: "both" });
+  pick(".tprev").animate([{ opacity: 0, transform: "translateX(12px) scale(.5)" }, { opacity: .55, transform: "none" }], timing(340, 80));
+  pick(".tnext").animate([{ opacity: 0, transform: "translateX(-12px) scale(.5)" }, { opacity: .55, transform: "none" }], timing(340, 150));
+  pick(".tplay").animate([
+    { opacity: 0, transform: "scale(.5)" },
+    { opacity: 1, transform: "none", offset: .3 },
+    { opacity: 1, transform: "none", offset: .58 },
+    { opacity: 0, transform: "rotate(90deg) scale(.35)", offset: .8 },
+    { opacity: 0, transform: "rotate(90deg) scale(.35)" },
+  ], { duration: 1000, easing: "ease-in-out", fill: "both" });
+  end.animate([
+    { opacity: 0, transform: "rotate(-90deg) scale(.35)" },
+    { opacity: 0, transform: "rotate(-90deg) scale(.35)", offset: .62 },
+    { opacity: 1, transform: "scale(1.15)", offset: .86 },
+    { opacity: 1, transform: "none" },
+  ], { duration: 1000, easing: "ease-out", fill: "both" });
 }
 let current = null, toastTimer;
 function endToast() {
@@ -254,6 +298,34 @@ window.bridge.onVolumeHud(h => {
   toast({ hud: h.kind === "brightness" ? "brightness" : "volume", app: h.kind === "brightness" ? "Display" : "Sound", svg: icon, color: "#3a3a3c", title, bar: h.muted ? 0 : h.level, ms: 1600 });
 });
 window.bridge.onNotification(n => toast({ ...n, color: APP_COLORS[n.app] }));
+
+// Caps Lock: while it is on, a small arrow sits in the closed pill. It springs in as the pill widens
+// to make room, and on the way out it shrinks away first and the pill closes up after it.
+let capsOut = null;
+window.bridge.onCaps(on => {
+  const icon = $("pillCaps");
+  capsOut?.cancel();
+  capsOut = null;
+  if (on) {
+    // an SVG has no .hidden property of its own: the attribute is what counts
+    const fresh = icon.hasAttribute("hidden");
+    icon.removeAttribute("hidden");
+    schedulePillFit();
+    if (fresh && !motionOff() && !document.hidden) icon.animate([
+      { opacity: 0, transform: "translateY(-6px) scale(.3)" },
+      { opacity: 1, transform: "translateY(1px) scale(1.18)", offset: .6 },
+      { opacity: 1, transform: "none" },
+    ], { duration: 460, easing: "cubic-bezier(.2,.9,.3,1.1)" });
+  } else if (!icon.hasAttribute("hidden")) {
+    const done = () => { icon.setAttribute("hidden", ""); schedulePillFit(); };
+    if (motionOff() || document.hidden) { done(); return; } // a hidden page runs animations late
+    const out = capsOut = icon.animate([
+      { opacity: 1, transform: "none" },
+      { opacity: 0, transform: "translateY(5px) scale(.4)" },
+    ], { duration: 220, easing: "cubic-bezier(.5,0,.75,.2)", fill: "forwards" });
+    out.finished.then(() => { if (capsOut === out) { capsOut = null; done(); out.cancel(); } }, () => {});
+  }
+});
 
 // battery: tell when the charger goes in or out, and once when it gets low
 function battIcon(level, charging) {
@@ -427,7 +499,7 @@ window.bridge.onMedia(d => {
     clearTimeout(stopTimer);
     stopTimer = setTimeout(() => {
       if (track?.playing || notch.classList.contains("open") || notch.classList.contains("hidden")) return;
-      toast({ song: true, icon: cover || undefined, svg: cover ? undefined : MUSIC_SVG, color: "#3a3a3c",
+      toast({ song: true, transport: track ? "paused" : "stopped", icon: cover || undefined, svg: cover ? undefined : MUSIC_SVG, color: "#3a3a3c",
         app: track ? "Duraklatıldı" : "Müzik durdu", title: name.title, body: name.artist || "", ms: 2600, expand: !!track });
     }, 1200);
   }
@@ -1095,7 +1167,7 @@ function fitPill() {
   let w = parseFloat(ps.paddingLeft) + parseFloat(ps.paddingRight) + parseFloat(ps.columnGap) * Math.max(0, items.length - 1);
   for (const el of items) {
     const styles = el.computedStyleMap();
-    w += el.offsetWidth;
+    w += el.offsetWidth ?? (parseFloat(getComputedStyle(el).width) || 0); // an SVG (the moon, Caps Lock) has no offsetWidth
     for (const side of ["margin-left", "margin-right"]) {
       const margin = styles.get(side);
       if (margin?.unit === "px") w += margin.value;
@@ -1451,11 +1523,15 @@ new MutationObserver(() => { if (!notch.classList.contains("open")) showPanel(nu
 
 // ---- search: Alt+Space opens it; apps, Wi-Fi / Bluetooth, clipboard items and notes ----
 let searchHits = [], searchPick = 0, searchSeq = 0;
+const SEARCH_GROUPS = { frequent: "Sık kullanılanlar", recent: "Son aramalar" };
+const RECENT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
 function drawSearch() {
   const typed = $("searchInput").value.trim() !== "";
   $("searchEmpty").hidden = searchHits.length > 0;
   $("searchEmpty").textContent = typed ? "Sonuç bulunamadı" : "Aramak için yaz. Enter açar, ok tuşlarıyla gezinirsin, Esc kapatır.";
-  $("searchList").replaceChildren(...searchHits.map((h, i) => {
+  $("searchList").replaceChildren(...searchHits.flatMap((h, i) => {
+    // before anything is typed the list has two parts, each with a small heading
+    const head = h.group && h.group !== searchHits[i - 1]?.group ? [Object.assign(document.createElement("li"), { className: "search-head", textContent: SEARCH_GROUPS[h.group] })] : [];
     const li = document.createElement("li"), b = document.createElement("button");
     b.className = i === searchPick ? "sel" : "";
     b.setAttribute("role", "option");
@@ -1471,6 +1547,11 @@ function drawSearch() {
         icon.append(image);
       } else icon.textContent = h.title.trim().slice(0, 1).toLocaleUpperCase("tr-TR");
       b.append(icon);
+    } else if (h.kind === "query") {
+      const icon = document.createElement("span");
+      icon.className = "search-app-icon recent";
+      icon.innerHTML = RECENT_SVG;
+      b.append(icon);
     }
     const title = document.createElement("span");
     title.className = "search-result-title";
@@ -1478,12 +1559,20 @@ function drawSearch() {
     b.append(title, Object.assign(document.createElement("small"), { textContent: h.sub }));
     b.onclick = () => chooseSearch(i);
     li.append(b);
-    return li;
+    return [...head, li];
   }));
+}
+// the empty box: results opened most often, then the last few searches (a click searches again)
+async function searchHome() {
+  const home = await window.bridge.searchHome().catch(() => null);
+  return [
+    ...(home?.frequent || []).map(hit => ({ ...hit, group: "frequent" })),
+    ...(home?.queries || []).map(q => ({ id: "query:" + q, title: q, sub: "", kind: "query", group: "recent" })),
+  ];
 }
 async function runSearch() {
   const q = $("searchInput").value, seq = ++searchSeq;
-  const hits = q.trim() ? await window.bridge.search(q) : [];
+  const hits = q.trim() ? await window.bridge.search(q) : await searchHome();
   if (seq !== searchSeq) return; // a newer keystroke is already searching
   searchHits = hits; searchPick = 0; drawSearch();
   // app logos, and pictures of what is inside for images, videos and PDFs
@@ -1499,8 +1588,12 @@ function chooseSearch(i) {
   const h = searchHits[i];
   if (!h) return;
   // one of Islet's own tools: switch to it right here, the notch stays open
-  if (h.id.startsWith("tool:") && PANELS.includes(h.id.slice(5))) return showPanel(h.id.slice(5), false);
-  window.bridge.searchRun(h.id);
+  if (h.kind === "query") { $("searchInput").value = h.title; $("searchInput").focus(); runSearch(); return; }
+  if (h.id.startsWith("tool:") && PANELS.includes(h.id.slice(5))) {
+    window.bridge.searchRun(h.id, $("searchInput").value.trim(), true);
+    return showPanel(h.id.slice(5), false);
+  }
+  window.bridge.searchRun(h.id, $("searchInput").value.trim());
   showPanel(null); setOpen(false, true);
 }
 $("searchInput").oninput = () => { holdOpen(5000); runSearch(); };
@@ -1516,10 +1609,10 @@ window.bridge.onSearch(() => {
   holdOpen(5000);
   setOpen(true);
   if ($("searchPanel").hidden) showPanel("searchPanel");
-  $("searchInput").value = ""; searchHits = []; drawSearch();
+  $("searchInput").value = ""; searchHits = []; drawSearch(); runSearch();
   $("searchInput").focus();
 });
-OPENED.searchPanel = () => { searchSeq++; holdOpen(5000); $("searchInput").value = ""; searchHits = []; drawSearch(); $("searchInput").focus(); };
+OPENED.searchPanel = () => { holdOpen(5000); $("searchInput").value = ""; searchHits = []; drawSearch(); runSearch(); $("searchInput").focus(); };
 window.bridge.onSearchDone(msg => toast({ hud: "search", app: "Ara", svg: hudSvg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), color: "#3a3a3c", title: msg, ms: 1800 }));
 
 let clipItems = [];

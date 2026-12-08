@@ -38,8 +38,23 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
   height: 100%; padding: 10px;
   background: linear-gradient(152deg, #262441f7, #131b2bf7 66%, #17313afa);
   border: 1px solid #9eaaff62; border-radius: 16px;
-  animation: rise .23s cubic-bezier(.22, 1, .36, 1) both;
+  transform-origin: 50% 100%;
+  animation: pop-drop .4s linear both;
 }
+/* the taskbar's menus rise out of it like Start, a drop that stretches up and settles, and fall back on close */
+@keyframes pop-drop {
+  0% { transform: translateY(18px) scale(.2, .12); border-radius: 50%; animation-timing-function: cubic-bezier(.3, .6, .5, 1); }
+  40% { transform: translateY(-5px) scale(.7, 1.08); border-radius: 40% 40% 28% 28% / 30% 30% 22% 22%; animation-timing-function: cubic-bezier(.4, 0, .4, 1); }
+  66% { transform: translateY(1px) scale(1.03, .97); border-radius: 18px; animation-timing-function: ease-in-out; }
+  100% { transform: none; border-radius: 16px; }
+}
+@keyframes pop-fall {
+  0% { transform: none; border-radius: 16px; animation-timing-function: ease-out; }
+  30% { transform: translateY(4px) scale(1.03, .92); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+  100% { transform: translateY(22px) scale(.16, .08); border-radius: 50%; }
+}
+:root.leaving .popover { animation: pop-fall .24s linear forwards; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { :root.leaving .popover { animation: none; } }
 .popover h1 { margin: 2px 8px 6px; font-size: 12px; color: #bfc6e3; font-weight: 600; }
 .popover button {
   display: block; width: 100%; text-align: left; padding: 0 9px;
@@ -109,7 +124,7 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 .popover button:hover { background: var(--over); }
 .volume-row { grid-template-columns: 1fr auto; }
 .volume-row input { grid-column: 1 / -1; width: 100%; accent-color: var(--mark); }
-:root[data-motion="off"] .bar, :root[data-motion="off"] .popover { animation: none; }
+:root[data-motion="off"] .bar, :root[data-motion="off"] .popover, :root[data-motion="off"].leaving .popover { animation: none; }
 :root[data-motion="off"] button { transition: none; }
 
 #tray-apps {
@@ -153,6 +168,8 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 :root[data-collapsed="true"] .bar { margin-top: 47px; }
 
 .bar.pin-drop-target { box-shadow: inset 0 0 0 1px var(--mark); }
+/* a file held over an open app: its window is about to come forward */
+.bar button.window.drop-raise { background: var(--over); transform: translateY(-3px); }
 
 /* Running state: a short mark, a wider one for the app in front, a second dot for more windows. */
 .bar .window::after { width: 6px; left: calc(50% - 3px); transition: width .18s ease, left .18s ease; }
