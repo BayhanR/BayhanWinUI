@@ -91,9 +91,10 @@ const POWER = {
   signout: ["shutdown.exe", ["/l"]],
   restart: ["shutdown.exe", ["/r", "/t", "0"]],
   shutdown: ["shutdown.exe", ["/s", "/t", "0"]],
+  // Windows Update waits for a restart: install it while turning off, like Windows' own Start
+  "update-shutdown": ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", path.join(__dirname, "power-update.ps1"), "shutdown"]],
+  "update-restart": ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", path.join(__dirname, "power-update.ps1"), "restart"]],
 };
-// these end the session: the menu asks a second time before running them
-const CONFIRM = new Set(["signout", "restart", "shutdown"]);
 
 // centred over the dock, inside the work area, a gap above the dock
 function placement(work, dock, width, height, gap = 10) {
@@ -105,4 +106,4 @@ function placement(work, dock, width, height, gap = 10) {
   return { x, y, width: w, height: h };
 }
 
-module.exports = { appId, appList, validStartPins, togglePin, movePin, suggestedPins, recentLinks, validRecentApps, recordApp, mergeRecent, POWER, CONFIRM, placement, MAX_PINS };
+module.exports = { appId, appList, validStartPins, togglePin, movePin, suggestedPins, recentLinks, validRecentApps, recordApp, mergeRecent, POWER, placement, MAX_PINS };

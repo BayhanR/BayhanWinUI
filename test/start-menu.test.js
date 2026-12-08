@@ -55,9 +55,10 @@ test("the menu sits over the dock, inside the work area", () => {
   assert.deepEqual(start.placement({ x: 0, y: 0, width: 500, height: 400 }, null, 640, 690), { x: 8, y: 8, width: 484, height: 384 });
 });
 
-test("only known power commands, and the session-ending ones ask twice", () => {
-  assert.deepEqual(Object.keys(start.POWER).sort(), ["lock", "restart", "shutdown", "signout", "sleep"]);
-  assert.deepEqual([...start.CONFIRM].sort(), ["restart", "shutdown", "signout"]);
+test("only known power commands; installing updates goes through its own script", () => {
+  assert.deepEqual(Object.keys(start.POWER).sort(), ["lock", "restart", "shutdown", "signout", "sleep", "update-restart", "update-shutdown"]);
+  assert.match(start.POWER["update-shutdown"][1].join(" "), /power-update\.ps1 shutdown$/);
+  assert.match(start.POWER["update-restart"][1].join(" "), /power-update\.ps1 restart$/);
 });
 
 test("start settings are checked when read from disk", () => {

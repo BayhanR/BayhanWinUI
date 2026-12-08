@@ -98,10 +98,37 @@ footer {
   position: absolute; z-index: 2; min-width: 190px; padding: 5px; display: grid; gap: 1px;
   background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; box-shadow: 0 8px 24px #0006;
 }
-#power-menu { right: 14px; bottom: 60px; }
 .float button { height: 32px; padding: 0 12px; text-align: left; font: inherit; border-radius: 6px; width: 100%; }
-.float button.confirm { color: #ff8d8f; font-weight: 600; }
-:root[data-tone="light"] .float button.confirm { color: #a31d25; }
+
+/* Power: no box, each choice is a bubble of its own that drips up out of the power button, the
+   nearest first, and falls back into it on the way out. */
+#power { position: relative; }
+#power .update-dot { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: #f5a524; }
+.bubbles { position: absolute; z-index: 2; right: 14px; bottom: 60px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.bubbles button {
+  pointer-events: auto; display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 16px 0 12px;
+  font: inherit; font-weight: 500; white-space: nowrap; border-radius: 19px;
+  background: var(--surface); border: 1px solid var(--stroke); box-shadow: 0 6px 18px #0005;
+  transform-origin: calc(100% - 18px) 100%;
+  animation: bubble-up .42s linear both; animation-delay: calc(var(--i, 0) * 45ms);
+}
+.bubbles button svg { width: 17px; height: 17px; flex: none; }
+.bubbles button:hover, .bubbles button:focus-visible { background: var(--over); border-color: var(--mark); }
+.bubbles button.off:hover, .bubbles button.off:focus-visible { background: #c42b1c; border-color: #c42b1c; color: #fff; }
+.bubbles button.update svg .dot { stroke: #f5a524; stroke-width: 4; }
+.bubbles.leaving button { animation: bubble-down .2s linear both; animation-delay: calc(var(--i, 0) * 25ms); pointer-events: none; }
+@keyframes bubble-up {
+  0% { transform: translateY(var(--from, 40px)) scale(.12, .1); border-radius: 50%; animation-timing-function: cubic-bezier(.3, .6, .5, 1); }
+  45% { transform: translateY(-5px) scale(.7, 1.12); border-radius: 50% 50% 40% 40%; animation-timing-function: cubic-bezier(.4, 0, .4, 1); }
+  70% { transform: translateY(1px) scale(1.04, .95); border-radius: 19px; animation-timing-function: ease-in-out; }
+  100% { transform: none; border-radius: 19px; }
+}
+@keyframes bubble-down {
+  0% { transform: none; animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+  100% { transform: translateY(var(--from, 40px)) scale(.12, .1); border-radius: 50%; }
+}
+:root[data-motion="off"] .bubbles button, :root[data-motion="off"] .bubbles.leaving button { animation: none; }
+@media (prefers-reduced-motion: reduce) { .bubbles button, .bubbles.leaving button { animation: none; } }
 .status { position: absolute; left: 18px; right: 18px; bottom: 62px; margin: 0; font-size: 12px; color: var(--soft); text-align: center; pointer-events: none; }
 .status:empty { display: none; }
 

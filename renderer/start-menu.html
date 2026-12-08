@@ -40,16 +40,19 @@
       <button type="button" id="windows-start" title="Windows Başlat menüsü" aria-label="Windows Başlat menüsü"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg></button>
       <button type="button" id="open-files" title="Dosya Gezgini" aria-label="Dosya Gezgini"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></button>
       <button type="button" id="open-settings" title="BayhanWinUİ ayarları" aria-label="BayhanWinUİ ayarları"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-      <button type="button" id="power" title="Güç" aria-label="Güç" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 3v9m6.4-5.4a9 9 0 1 1-12.8 0"/></svg></button>
+      <button type="button" id="power" title="Güç" aria-label="Güç" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 3v9m6.4-5.4a9 9 0 1 1-12.8 0"/></svg><i class="update-dot" hidden></i></button>
     </span>
   </footer>
 
-  <div id="power-menu" class="float" role="menu" hidden>
-    <button type="button" role="menuitem" data-power="lock">Kilitle</button>
-    <button type="button" role="menuitem" data-power="sleep">Uyku</button>
-    <button type="button" role="menuitem" data-power="signout">Oturumu kapat</button>
-    <button type="button" role="menuitem" data-power="restart">Yeniden başlat</button>
-    <button type="button" role="menuitem" data-power="shutdown">Bilgisayarı kapat</button>
+  <!-- the power choices rise out of the power button one by one, each a drop of its own -->
+  <div id="power-menu" class="bubbles" role="menu" hidden>
+    <button type="button" role="menuitem" class="update" data-power="update-shutdown" hidden><svg viewBox="0 0 24 24"><path d="M12 3v9m6.4-5.4a9 9 0 1 1-12.8 0"/><path class="dot" d="M19 3.5h.01"/></svg><span>Güncelleştir ve kapat</span></button>
+    <button type="button" role="menuitem" class="update" data-power="update-restart" hidden><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/><path class="dot" d="M19 3.5h.01"/></svg><span>Güncelleştir ve yeniden başlat</span></button>
+    <button type="button" role="menuitem" data-power="lock"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Kilitle</span></button>
+    <button type="button" role="menuitem" data-power="sleep"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><span>Uyku</span></button>
+    <button type="button" role="menuitem" data-power="signout"><svg viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg><span>Oturumu kapat</span></button>
+    <button type="button" role="menuitem" data-power="restart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/></svg><span>Yeniden başlat</span></button>
+    <button type="button" role="menuitem" class="off" data-power="shutdown"><svg viewBox="0 0 24 24"><path d="M12 3v9m6.4-5.4a9 9 0 1 1-12.8 0"/></svg><span>Kapat</span></button>
   </div>
   <div id="app-menu" class="float" role="menu" hidden>
     <button type="button" role="menuitem" data-menu="open">Aç</button>

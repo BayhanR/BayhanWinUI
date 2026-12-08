@@ -2122,11 +2122,25 @@ function startData() {
   const name = displayName();
   return {
     apps, pins: startPinsNow(true), recent: startMenu.mergeRecent(openedApps, recentFiles()),
-    user: { name, initial: name.charAt(0).toLocaleUpperCase("tr-TR") }, confirm: [...startMenu.CONFIRM],
+    user: { name, initial: name.charAt(0).toLocaleUpperCase("tr-TR") }, updatePending,
   };
 }
+// Windows Update waiting for a restart: the power bubbles then offer "Güncelleştir ve kapat"
+let updatePending = false, updateCheckedAt = 0;
+function checkUpdatePending() {
+  if (Date.now() - updateCheckedAt < 60000) return;
+  updateCheckedAt = Date.now();
+  execFile("powershell.exe", [...PS, path.join(__dirname, "power-update.ps1"), "check"], { windowsHide: true }, (error, out) => {
+    const next = String(out || "").trim() === "1";
+    if (error || next === updatePending) return;
+    updatePending = next;
+    if (startWindow && !startWindow.isDestroyed()) startWindow.webContents.send("start-update", updatePending);
+  });
+}
+app.whenReady().then(() => setTimeout(checkUpdatePending, 8000));
 function openStartMenu() {
   if (startWindow && !startWindow.isDestroyed()) { closeWithMotion(startWindow); return; }
+  checkUpdatePending();
   if (Date.now() - startClosedAt < 300) return; // the click that closed it by taking focus away
   bottomMenu?.close();
   const work = targetDisplay().workArea;

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("bottomBar", {
   onMedia: fn => ipcRenderer.on("bottom-media", (_, value) => fn(value)),
   start: (name, value) => ipcRenderer.invoke("start-menu", name, value),
   onStart: fn => ipcRenderer.on("start-data", (_, value) => fn(value)),
+  onStartUpdate: fn => ipcRenderer.on("start-update", (_, value) => fn(value === true)),
 });
 
 // Start and the taskbar's menus: main says when one is about to close, so it can fall back into the bar first

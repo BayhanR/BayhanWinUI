@@ -289,10 +289,8 @@ const launch = id => run("launch", id);
 
 let menuApp = null;
 function closeFloats() {
-  $("power-menu").hidden = true;
+  closePower();
   $("app-menu").hidden = true;
-  $("power").setAttribute("aria-expanded", "false");
-  for (const button of document.querySelectorAll(".float .confirm")) resetConfirm(button);
 }
 function openAppMenu(event, app) {
   event.preventDefault();
@@ -323,35 +321,52 @@ $("app-menu").addEventListener("click", async event => {
   } else if (action === "location") run("location", app.id);
 });
 
-const powerLabels = new Map([...document.querySelectorAll("[data-power]")].map(button => [button, button.textContent]));
-function resetConfirm(button) {
-  button.classList.remove("confirm");
-  button.textContent = powerLabels.get(button);
+// ---- power: the choices drip up out of the button; one click on a choice runs it ----
+let powerTimer = 0;
+function powerButtons() { return [...$("power-menu").querySelectorAll("button:not([hidden])")]; }
+function showUpdate(pending) {
+  for (const button of $("power-menu").querySelectorAll(".update")) button.hidden = !pending;
+  $("power").querySelector(".update-dot").hidden = !pending;
+}
+function openPower() {
+  const menu = $("power-menu");
+  clearTimeout(powerTimer);
+  menu.classList.remove("leaving");
+  menu.hidden = false;
+  // the one nearest the button rises first, and each starts from the button itself
+  const buttons = powerButtons(), button = $("power").getBoundingClientRect();
+  buttons.reverse().forEach((item, index) => {
+    item.style.setProperty("--i", index);
+    item.style.animation = "none"; // measured where it ends up, then the drop starts over
+    item.style.setProperty("--from", Math.round(button.top + button.height / 2 - item.getBoundingClientRect().bottom) + "px");
+    void item.offsetWidth;
+    item.style.animation = "";
+  });
+  $("power").setAttribute("aria-expanded", "true");
+  buttons.at(-1)?.focus({ preventScroll: true });
+}
+function closePower() {
+  const menu = $("power-menu");
+  $("power").setAttribute("aria-expanded", "false");
+  if (menu.hidden || menu.classList.contains("leaving")) return;
+  const motion = document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!motion) { menu.hidden = true; return; }
+  menu.classList.add("leaving");
+  powerTimer = setTimeout(() => { menu.hidden = true; menu.classList.remove("leaving"); }, 360);
 }
 $("power").onclick = () => {
-  const menu = $("power-menu");
-  const open = menu.hidden;
-  closeFloats();
-  menu.hidden = !open;
-  $("power").setAttribute("aria-expanded", String(open));
-  if (open) menu.querySelector("button").focus();
+  const open = $("power-menu").hidden || $("power-menu").classList.contains("leaving");
+  $("app-menu").hidden = true;
+  if (open) openPower(); else closePower();
 };
 $("power-menu").addEventListener("click", event => {
   const button = event.target.closest("[data-power]");
   if (!button) return;
-  const action = button.dataset.power;
-  // signing out, restarting and shutting down end the session: ask with a second click
-  if (data.confirm.includes(action) && !button.classList.contains("confirm")) {
-    for (const other of document.querySelectorAll("#power-menu .confirm")) resetConfirm(other);
-    button.classList.add("confirm");
-    button.textContent = powerLabels.get(button) + " · Emin misin? Tekrar tıkla";
-    return;
-  }
   closeFloats();
-  run("power", action);
+  run("power", button.dataset.power);
 });
 document.addEventListener("pointerdown", event => {
-  if (!event.target.closest(".float, #power")) closeFloats();
+  if (!event.target.closest(".float, .bubbles, #power")) closeFloats();
 });
 $("show-all").onclick = () => { drawAll(); show("all"); };
 $("show-home").onclick = () => show("home");
@@ -366,6 +381,7 @@ function apply(next) {
   allDrawn = false;
   $("user-name").textContent = data.user.name || "Kullanıcı";
   $("avatar").textContent = data.user.initial || "•";
+  showUpdate(!!data.updatePending);
   drawPins();
   drawRecent();
   if (!views.all.hidden) drawAll();
@@ -382,4 +398,5 @@ api.onStart(next => {
   show("home");
   query.focus();
 });
+api.onStartUpdate?.(showUpdate);
 api.start("data").then(next => { if (next) apply(next); query.focus(); });
