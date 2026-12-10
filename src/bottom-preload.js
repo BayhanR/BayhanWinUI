@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("bottomBar", {
   onAppearance: fn => ipcRenderer.on("bottom-appearance", (_, value) => fn(value)),
   onNetwork: fn => ipcRenderer.on("bottom-network", (_, value) => fn(value)),
   onMedia: fn => ipcRenderer.on("bottom-media", (_, value) => fn(value)),
+  onVolume: fn => ipcRenderer.on("bottom-volume", (_, value) => fn(value)),
   start: (name, value) => ipcRenderer.invoke("start-menu", name, value),
   onStart: fn => ipcRenderer.on("start-data", (_, value) => fn(value)),
   onStartUpdate: fn => ipcRenderer.on("start-update", (_, value) => fn(value === true)),

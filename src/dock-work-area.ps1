@@ -109,9 +109,10 @@ public sealed class DockWorkArea : NativeWindow {
   [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr window, bool altTab);
   [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
   // A dock button: "activate:<pid>:<handle>" brings the window up, "close:<pid>:<handle>" asks it to
-  // close. Answered with "done <handle> 1|0". bottom-panel.ps1 does the same, but a click had to wait
+  // close, "toggle:<pid>:<handle>" brings it up or, when it is already in front, minimizes it the
+  // way a second click on the Windows taskbar does. Answered with "done <handle> 1|0". bottom-panel.ps1 does the same, but a click had to wait
   // for a new PowerShell to start and compile it first, about a second or two.
-  private static void WindowRequest(string value, bool close) {
+  private static void WindowRequest(string value, bool close, bool toggle = false) {
     var parts = value.Split(':');
     long handle; uint processId;
     if (parts.Length != 2 || !uint.TryParse(parts[0], out processId) || !long.TryParse(parts[1], out handle)) return;
@@ -121,7 +122,7 @@ public sealed class DockWorkArea : NativeWindow {
     uint target = IsWindow(window) ? GetWindowThreadProcessId(window, out owner) : 0;
     if (target != 0 && owner == processId) {
       if (close) done = PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
-      else if (GetForegroundWindow() == window && !IsIconic(window)) done = true;
+      else if (GetForegroundWindow() == window && !IsIconic(window)) done = !toggle || Minimize(window);
       else {
         // Windows lets only the process that had the last input change the window in front; the
         // click went to the dock, not here. A press of a key no program uses counts as that input.
@@ -150,6 +151,41 @@ public sealed class DockWorkArea : NativeWindow {
       }
     }
     Print("done " + handle + " " + (done ? "1" : "0"));
+  }
+  // the way the title bar's minimize button does it: some programs (HWiNFO) ignore ShowWindow from
+  // another process but answer SC_MINIMIZE, and some hide to the tray instead
+  private static bool Minimize(IntPtr window) {
+    PostMessage(window, 0x0112, new IntPtr(0xF020), IntPtr.Zero);
+    for (int i = 0; i < 15; i++) {
+      if (IsIconic(window) || !IsWindowVisible(window)) return true;
+      System.Threading.Thread.Sleep(20);
+    }
+    ShowWindow(window, 6);
+    return IsIconic(window);
+  }
+  // Where each dock button sits, in screen pixels, from "rects:<handle>,<l>,<t>,<r>,<b>;...". Windows
+  // asks the shell hook where a minimizing window should shrink to (HSHELL_GETMINRECT); the answer
+  // sends the animation to the window's dock icon instead of the hidden Windows taskbar.
+  [StructLayout(LayoutKind.Sequential)] private struct MinRectInfo { public IntPtr Window; public short Left, Top, Right, Bottom; }
+  private static volatile Dictionary<long, short[]> minRects = new Dictionary<long, short[]>();
+  private static void SetMinRects(string value) {
+    var next = new Dictionary<long, short[]>();
+    foreach (var entry in value.Split(';')) {
+      var parts = entry.Split(',');
+      long handle; short l, t, r, b;
+      if (parts.Length == 5 && long.TryParse(parts[0], out handle) && short.TryParse(parts[1], out l) && short.TryParse(parts[2], out t) &&
+          short.TryParse(parts[3], out r) && short.TryParse(parts[4], out b) && r > l && b > t) next[handle] = new[] { l, t, r, b };
+    }
+    minRects = next;
+  }
+  private static bool AnswerMinRect(IntPtr info) {
+    if (info == IntPtr.Zero) return false;
+    var data = (MinRectInfo)Marshal.PtrToStructure(info, typeof(MinRectInfo));
+    short[] rect;
+    if (!minRects.TryGetValue(data.Window.ToInt64(), out rect)) return false;
+    data.Left = rect[0]; data.Top = rect[1]; data.Right = rect[2]; data.Bottom = rect[3];
+    Marshal.StructureToPtr(data, info, false);
+    return true;
   }
   private static void PressWindowsKey(string action) {
     bool modern = Environment.OSVersion.Version.Build >= 22000;
@@ -201,7 +237,34 @@ public sealed class DockWorkArea : NativeWindow {
   private KeyboardProc onKey;
   private IntPtr keyHook;
   private bool windowsDown, windowsUsed;
+  // Alt+Space opens BayhanWinUI's search. Taken here, before any app: a hotkey another app
+  // registered first, or Windows' own window menu (Restore, Move, Size…) would get it otherwise
+  private static volatile bool takeAltSpace;
+  private bool spaceTaken;
   private IntPtr OnKey(int code, IntPtr message, IntPtr info) {
+    if (code >= 0 && (takeAltSpace || spaceTaken)) {
+      var press = (KeyInfo)Marshal.PtrToStructure(info, typeof(KeyInfo));
+      int kind = message.ToInt32();
+      if (press.Key == 0x20 && (press.Flags & 0x10) == 0) {
+        bool altDown = (press.Flags & 0x20) != 0;
+        if ((kind == 0x104 || kind == 0x100) && altDown && takeAltSpace) {
+          if (!spaceTaken) {
+            // with the Space taken, Windows would see Alt pressed and let go alone and put the window
+            // in front into its menu mode, which eats the next click there (a double-click on its
+            // title bar then no longer maximizes it). An unused key in between makes it Alt+key
+            keybd_event(0xE8, 0, 0, UIntPtr.Zero);
+            keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+            Print("search");
+          }
+          spaceTaken = true;
+          return new IntPtr(1);
+        }
+        if ((kind == 0x105 || kind == 0x101) && spaceTaken) {
+          spaceTaken = false;
+          return new IntPtr(1);
+        }
+      }
+    }
     if (code >= 0 && takeWindowsKey) {
       var key = (KeyInfo)Marshal.PtrToStructure(info, typeof(KeyInfo));
       int kind = message.ToInt32();
@@ -349,6 +412,11 @@ public sealed class DockWorkArea : NativeWindow {
       bool flash = message.WParam.ToInt32() == 0x8006;
       if (flash) Print("flash " + message.LParam.ToInt64());
       else if (code == 4) Print("active " + message.LParam.ToInt64() + " " + FillsScreen(message.LParam));
+      else if (code == 5) {
+        try {
+          if (AnswerMinRect(message.LParam)) { message.Result = Marshal.ReadIntPtr(message.LParam); return; }
+        } catch (Exception) { }
+      }
     }
     if ((uint)message.Msg == callback && message.WParam == IntPtr.Zero) dirty = true;
     base.WndProc(ref message);
@@ -403,10 +471,13 @@ public sealed class DockWorkArea : NativeWindow {
           int next;
           if (line.StartsWith("key:")) PressWindowsKey(line.Substring(4));
           else if (line.StartsWith("winkey:")) takeWindowsKey = line == "winkey:1";
+          else if (line.StartsWith("altspace:")) takeAltSpace = line == "altspace:1";
           else if (line.StartsWith("focus:")) Focus(line.Substring(6));
           else if (line.StartsWith("activate:")) WindowRequest(line.Substring(9), false);
           else if (line.StartsWith("clicks:") && barHandle != IntPtr.Zero) PostMessage(barHandle, WatchClicksMessage, new IntPtr(line == "clicks:1" ? 1 : 0), IntPtr.Zero);
           else if (line.StartsWith("close:")) WindowRequest(line.Substring(6), true);
+          else if (line.StartsWith("toggle:")) WindowRequest(line.Substring(7), false, true);
+          else if (line.StartsWith("rects:")) SetMinRects(line.Substring(6));
           else if (line.StartsWith("game:")) gaming = line == "game:1";
           else if (int.TryParse(line, out next) && next >= 0 && next <= 3) Interlocked.Exchange(ref flags, next);
         }

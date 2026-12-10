@@ -97,7 +97,19 @@ function actionsOf(xml) {
   const launch = head.match(/\blaunch="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&");
   const link = /activationType="protocol"/.test(head) && launch && /^[a-z][\w+.-]*:/i.test(launch) ? launch : null;
   const reply = /<input\b[^>]*\btype="text"/.test(xml);
-  return { link, reply };
+  const site = browserSite(launch);
+  return { link, reply, ...(site && { site }) };
+}
+// A web site's notification shown by Firefox: its app id ("FirefoxToast-…") is no app Windows can
+// start (File Explorer opened instead), so a click opens the site that sent it in Firefox. The
+// launch text is lines: "program", "firefox", …, "action", {"action":"","origin":"https://…"}
+function browserSite(launch) {
+  if (!launch) return null;
+  const lines = launch.replace(/&#x?a;|&#10;/gi, "\n").replace(/&quot;/g, '"').split("\n");
+  if (lines[0] !== "program" || !/^firefox$/i.test(lines[1] || "")) return null;
+  let origin = "";
+  try { origin = JSON.parse(lines[lines.indexOf("action") + 1] || "{}").origin || ""; } catch {}
+  return { program: "firefox", url: /^https?:\/\/[^\s"]+$/i.test(origin) ? origin : "" };
 }
 
 module.exports = { watch, texts, actionsOf };

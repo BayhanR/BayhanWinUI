@@ -41,7 +41,7 @@ function buildWindowButton(item) {
       event.dataTransfer.setData(pinDragType, item.pinKey);
     });
   }
-  // one window: bring it up (or start the pin). Several: the first, then the next one each click while the app is in front
+  // one window: bring it up, or minimize it when it is already in front (or start the pin). Several: the first, then the next one each click while the app is in front
   button.onclick = () => {
     const current = button.item;
     const windows = current.windows || [];
@@ -50,7 +50,7 @@ function buildWindowButton(item) {
       const window = windows[button.cycle];
       return api.action("activate", { id: window.id, handle: window.handle });
     }
-    return current.pinKey ? api.action("launch-pin", current.pinKey) : api.action("activate", { id: Number(button.dataset.id), handle: button.dataset.handle });
+    return current.pinKey ? api.action("launch-pin", current.pinKey) : api.action("activate", { id: Number(button.dataset.id), handle: button.dataset.handle, toggle: true });
   };
   // middle click opens another window of the app
   button.addEventListener("auxclick", event => {
@@ -133,7 +133,25 @@ function drawWindows(list) {
   });
   appList.hidden = list.length === 0;
   measure();
+  sendDockRects();
 }
+// Windows asks where a minimizing window should shrink to; main hands the helper each button's spot
+let rectsTimer = 0;
+function sendDockRects() {
+  clearTimeout(rectsTimer);
+  rectsTimer = setTimeout(() => {
+    const list = [];
+    for (const button of appList.children) {
+      const handles = (button.item?.windows || []).map(window => window.handle).filter(Boolean);
+      if (!handles.length && button.dataset.handle) handles.push(button.dataset.handle);
+      if (!handles.length) continue;
+      const rect = button.getBoundingClientRect();
+      list.push({ handles, x: rect.x, y: rect.y, w: rect.width, h: rect.height });
+    }
+    api.action("dock-rects", list);
+  }, 400);
+}
+window.addEventListener("resize", sendDockRects);
 appList.addEventListener("wheel", event => {
   if (!event.deltaY || appList.scrollWidth <= appList.clientWidth) return;
   event.preventDefault();
@@ -188,13 +206,14 @@ for (const button of bar.querySelectorAll("[data-action]")) {
     button.ondblclick = () => { clearTimeout(single); api.action("native-tray"); };
   } else button.onclick = invoke;
 }
-api.onAppearance(({theme, motion, clockPanel, collapsed, tone, buttons}) => {
+api.onAppearance(({theme, motion, clockPanel, collapsed, tone, buttons, custom}) => {
   // buttons turned off in Settings › Sistem › Alt çubuktaki düğmeler
   for (const [name, shown] of Object.entries(buttons || {})) {
     const button = bar.querySelector(`[data-action="${name}"]`);
     if (button) button.hidden = shown === false;
   }
   document.documentElement.dataset.theme = theme;
+  window.applyCustomLook?.(custom || null);
   document.documentElement.dataset.tone = tone || "dark";
   document.documentElement.dataset.motion = motion;
   document.documentElement.dataset.collapsed = String(!!collapsed);
@@ -223,6 +242,27 @@ api.onNetwork(kind => {
   button.querySelector("path").setAttribute("d", shape);
   button.title = `Hızlı ayarlar · ${name}`;
   button.setAttribute("aria-label", button.title);
+});
+// the sound button shows the system volume: a number and a short line that fills with it
+const SOUND = {
+  off: "M3 10v4h4l5 4V6l-5 4H3zm13 0 5 5m0-5-5 5",
+  low: "M3 10v4h4l5 4V6l-5 4H3zm12-1a4 4 0 0 1 0 6",
+  high: "M3 10v4h4l5 4V6l-5 4H3zm12-1a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10",
+};
+api.onVolume?.(({vol, mute}) => {
+  const button = document.querySelector('[data-action="audio"]');
+  const level = button.querySelector(".vol-level");
+  const percent = Math.round(Math.min(1, Math.max(0, Number(vol) || 0)) * 100);
+  const silent = !!mute || percent === 0;
+  button.querySelector("path").setAttribute("d", silent ? SOUND.off : percent < 50 ? SOUND.low : SOUND.high);
+  button.dataset.muted = String(!!mute);
+  level.querySelector("b").textContent = String(percent);
+  level.querySelector("i i").style.width = (mute ? 0 : percent) + "%";
+  const changed = level.hidden;
+  level.hidden = false;
+  button.title = `Ses: ${mute ? "kapalı" : "%" + percent} · giriş ve çıkış`;
+  button.setAttribute("aria-label", button.title);
+  if (changed) measure();
 });
 let receivedWindows = false;
 api.onWindows(list => { receivedWindows = true; drawWindows(list); });

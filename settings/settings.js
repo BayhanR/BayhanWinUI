@@ -38,6 +38,7 @@ async function save() {
   try {
     saved = await window.settings.save(collect());
     if (mine === saves) fill(saved, since); // a newer save's answer is still to come
+    drawEditor();
     status.textContent = "Kaydedildi.";
   } catch (e) {
     status.textContent = `Kaydedilemedi: ${e.message}`;
@@ -61,14 +62,54 @@ document.getElementById("themeApply").addEventListener("click", async () => {
   try {
     saved = await window.settings.themeApply(box.value);
     fill(saved, snapshot());
+    drawEditor();
     box.value = "";
     status.textContent = "Tema uygulandı.";
   } catch { status.textContent = "Tema kodu geçersiz."; }
 });
 
+// Theme editor: shown for the "Özel" theme; the small picture follows every change at once
+const FONT_CSS = { system: '"Segoe UI Variable Text", "Segoe UI", sans-serif', mono: '"Cascadia Mono", Consolas, monospace', serif: "Georgia, Cambria, serif", narrow: 'Bahnschrift, "Segoe UI", sans-serif', retro: "Tahoma, Verdana, sans-serif" };
+const RADIUS = { sharp: "3px", normal: "12px", round: "20px" };
+function drawEditor() {
+  const editor = document.getElementById("customEditor");
+  if (!editor || !field("themeBase") || !field("customBg")) return;
+  editor.hidden = field("themeBase").value !== "custom";
+  const pv = document.getElementById("customPreview").style;
+  pv.setProperty("--pv-bg", field("customBg").value);
+  pv.setProperty("--pv-text", field("customText").value);
+  pv.setProperty("--pv-accent", field("customAccent").value);
+  pv.setProperty("--pv-alpha", String(Number(field("customOpacity").value) / 100));
+  pv.setProperty("--pv-font", FONT_CSS[field("customFont").value] || "inherit");
+  pv.setProperty("--pv-radius", RADIUS[field("customCorners").value] || "12px");
+  document.getElementById("customOpacityValue").textContent = `%${field("customOpacity").value}`;
+}
+form.addEventListener("input", drawEditor);
+form.addEventListener("change", drawEditor);
+window.settings.themePresets?.().then(presets => {
+  const box = document.getElementById("customPresets");
+  if (!box) return;
+  for (const [id, p] of Object.entries(presets || {})) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const dot = document.createElement("i");
+    dot.style.background = `linear-gradient(135deg, ${p.bg} 50%, ${p.accent} 50%)`;
+    button.append(dot, p.name);
+    button.dataset.preset = id;
+    button.onclick = () => {
+      field("themeBase").value = "custom";
+      field("customBg").value = p.bg; field("customText").value = p.text; field("customAccent").value = p.accent;
+      field("customOpacity").value = p.opacity; field("customFont").value = p.font; field("customCorners").value = p.corners;
+      drawEditor();
+      if (loaded) save();
+    };
+    box.append(button);
+  }
+});
+
 const atStart = snapshot();
 window.settings.load().then(s => {
-  saved = s; fill(s, atStart); loaded = true;
+  saved = s; fill(s, atStart); loaded = true; drawEditor();
   if (changedEarly) save();
 });
 

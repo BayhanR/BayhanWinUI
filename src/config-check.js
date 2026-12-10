@@ -21,7 +21,9 @@ const CHECKS = {
   size: v => ["compact", "normal", "large"].includes(v),
   accent: v => v === "album" || (text(v) && /^#[0-9a-f]{6}$/i.test(v)),
   powerAnimStyle: v => v === "cinematic" || v === "subtle",
-  themeBase: v => Object.hasOwn(studio.THEMES, v), pillShape: v => Object.hasOwn(studio.SHAPES, v), motion: v => Object.hasOwn(studio.MOTIONS, v),
+  themeBase: v => Object.hasOwn(studio.THEMES, v) || v === "custom" || v === "album",
+  customTheme: v => !!v && typeof v === "object" && JSON.stringify(studio.cleanCustom(v)) === JSON.stringify(v),
+  pillShape: v => Object.hasOwn(studio.SHAPES, v), motion: v => Object.hasOwn(studio.MOTIONS, v),
 };
 
 // returns the settings to use and the names of the fields that were rejected

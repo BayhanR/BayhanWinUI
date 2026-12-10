@@ -92,7 +92,9 @@ main.tabs > section { grid-column: 2; grid-row: 1 / -1; margin: 0; padding: 22px
 main.tabs > section > h2 { font-size: 17px; margin: 0 0 14px 2px; gap: 10px; }
 main.tabs > section > h2 svg { width: 18px; height: 18px; }
 
-#closeSettings { margin-left:auto; white-space:nowrap; font-size:11px; }
+/* the side column is narrow: closing is a small round x next to the name, not a word that gets cut */
+#closeSettings { margin-left: auto; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+#closeSettings svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
 /* Alt çubuktaki düğmeler: one chip per dock button, its icon and name; lit when it is on the dock */
 .chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -104,3 +106,25 @@ main.tabs > section > h2 svg { width: 18px; height: 18px; }
 .chip:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
 .chip:not(:has(input:checked)) svg { opacity: .45; }
 .row.col:has(.chips) small { display: block; }
+
+/* Theme editor: a small picture of the notch, a card and the bar in the chosen colours */
+.editor { display: grid; gap: 0; margin: 4px 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.preview { --pv-bg: #141414; --pv-text: #f2f2f2; --pv-accent: #bf8cff; --pv-alpha: 1; --pv-radius: 12px;
+  position: relative; height: 150px; margin-bottom: 8px; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(135deg, #3a5a8c, #8c4a6e 55%, #c08a4a); font-size: 12px; }
+.preview > div { position: absolute; color: var(--pv-text); font-family: var(--pv-font, inherit);
+  background: color-mix(in srgb, var(--pv-bg) calc(var(--pv-alpha) * 100%), transparent);
+  border: 1px solid color-mix(in srgb, var(--pv-text) 25%, transparent); }
+.pv-notch { top: 0; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-top: 0 !important; border-radius: 0 0 14px 14px; background: var(--pv-bg) !important; }
+.pv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pv-accent); }
+.pv-card { left: 14px; bottom: 46px; width: 150px; display: grid; gap: 2px; padding: 10px; border-radius: var(--pv-radius); }
+.pv-card small { opacity: .65; }
+.pv-btn { justify-self: start; margin-top: 6px; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--pv-text) 14%, transparent); }
+.pv-bar { left: 50%; bottom: 8px; translate: -50% 0; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: var(--pv-radius); }
+.pv-bar i { position: relative; width: 16px; height: 16px; border-radius: 4px; background: color-mix(in srgb, var(--pv-text) 35%, transparent); }
+.pv-bar i.on::after { content: ""; position: absolute; left: 3px; right: 3px; bottom: -5px; height: 2px; border-radius: 2px; background: var(--pv-accent); }
+.pv-bar span { font-size: 11px; }
+#customPresets { flex-wrap: wrap; justify-content: flex-end; }
+#customPresets button { height: 26px; padding: 0 10px; font-size: 11.5px; display: inline-flex; align-items: center; gap: 6px; }
+#customPresets i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px #fff3; }
+#customOpacityValue { min-width: 34px; text-align: right; font-size: 11.5px; color: var(--muted, #a1a1aa); }

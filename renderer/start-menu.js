@@ -387,8 +387,9 @@ function apply(next) {
   if (!views.all.hidden) drawAll();
   if (!views.results.hidden) drawResults();
 }
-api.onAppearance(({ theme, motion, tone }) => {
+api.onAppearance(({ theme, motion, tone, custom }) => {
   document.documentElement.dataset.theme = theme;
+  window.applyCustomLook?.(custom || null);
   document.documentElement.dataset.tone = tone || "dark";
   document.documentElement.dataset.motion = motion;
 });

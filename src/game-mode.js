@@ -16,8 +16,15 @@ function detectGame(state, config, includeWindowed = false) {
   if (!tracked && !leagueMatch && !((fillsScreen || includeWindowed) && library.test(file))) return null;
   return { pid: state.fgPid, name };
 }
-function hideNotch(game, fullscreen, config) {
-  return !!game || (fullscreen && config.hideInFullscreen && !config.topAlwaysOpen);
+// a full-screen browser or video player: the pinned notch may stay over it (a song, a notification)
+const WATCHING = /^(vlc|mpc-hc(64)?|mpc-be(64)?|potplayer(mini)?(64)?|mpv|wmplayer|video\.ui|microsoft\.media\.player|spotify)$/i;
+// app: the foreground program's name. Over a full-screen game or any other full-screen program the
+// notch goes away, also when it is pinned open; only a browser or a video player keeps a pinned one
+function hideNotch(game, fullscreen, config, app = "") {
+  if (game) return true;
+  if (!fullscreen || !config.hideInFullscreen) return false;
+  const name = String(app || "").replace(/\.exe$/i, "");
+  return !config.topAlwaysOpen || !(BROWSER.test(name) || WATCHING.test(name));
 }
 function frameSampler() {
   let header, chains = new Map();

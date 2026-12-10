@@ -45,30 +45,36 @@ public static class QsBrightness {
     public IntPtr Handle;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
   }
-  [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(long point, uint flags);
+  private delegate bool MonitorProc(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
+  [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc proc, IntPtr data);
   [DllImport("dxva2.dll")] private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr monitor, out uint count);
   [DllImport("dxva2.dll")] private static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr monitor, uint count, [Out] PhysicalMonitor[] monitors);
-  [DllImport("dxva2.dll")] private static extern bool GetMonitorCapabilities(IntPtr monitor, out uint capabilities, out uint temperatures);
   [DllImport("dxva2.dll")] private static extern bool GetMonitorBrightness(IntPtr monitor, out uint min, out uint current, out uint max);
   [DllImport("dxva2.dll")] private static extern bool SetMonitorBrightness(IntPtr monitor, uint value);
   [DllImport("dxva2.dll")] private static extern bool DestroyPhysicalMonitors(uint count, PhysicalMonitor[] monitors);
 
+  // External screens over DDC/CI: every one that answers is set, the first one's level is returned
+  // (-1 when none answers). GetMonitorCapabilities is not asked first: many monitors fail it but
+  // still take brightness.
   public static int ReadOrSet(int percent) {
-    IntPtr primary = MonitorFromPoint(0, 1);
-    uint count;
-    if (!GetNumberOfPhysicalMonitorsFromHMONITOR(primary, out count) || count == 0) return -1;
-    var monitors = new PhysicalMonitor[count];
-    if (!GetPhysicalMonitorsFromHMONITOR(primary, count, monitors)) return -1;
-    try {
-      foreach (var monitor in monitors) {
-        uint capabilities, temperatures, min, current, max;
-        if (!GetMonitorCapabilities(monitor.Handle, out capabilities, out temperatures) || (capabilities & 2) == 0) continue;
-        if (!GetMonitorBrightness(monitor.Handle, out min, out current, out max) || max <= min) continue;
-        if (percent >= 0 && SetMonitorBrightness(monitor.Handle, min + (uint)Math.Round((max - min) * (percent / 100.0)))) return percent;
-        return (int)Math.Round(((double)current - min) * 100.0 / (max - min));
-      }
-      return -1;
-    } finally { DestroyPhysicalMonitors(count, monitors); }
+    int result = -1;
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (screen, dc, rect, data) => {
+      uint count;
+      if (!GetNumberOfPhysicalMonitorsFromHMONITOR(screen, out count) || count == 0) return true;
+      var monitors = new PhysicalMonitor[count];
+      if (!GetPhysicalMonitorsFromHMONITOR(screen, count, monitors)) return true;
+      try {
+        foreach (var monitor in monitors) {
+          uint min, current, max;
+          if (!GetMonitorBrightness(monitor.Handle, out min, out current, out max) || max <= min) continue;
+          if (percent >= 0) {
+            if (SetMonitorBrightness(monitor.Handle, min + (uint)Math.Round((max - min) * (percent / 100.0))) && result < 0) result = percent;
+          } else if (result < 0) result = (int)Math.Round(((double)current - min) * 100.0 / (max - min));
+        }
+      } finally { DestroyPhysicalMonitors(count, monitors); }
+      return true;
+    }, IntPtr.Zero);
+    return result;
   }
 }
 public static class QsKeys {

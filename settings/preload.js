@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld("settings", {
   clearPet: () => ipcRenderer.invoke("settings:clearPet"),
   useDoudou: () => ipcRenderer.invoke("settings:useBuiltinPet", "doudou"),
   themeCode: () => ipcRenderer.invoke("settings:themeCode"),
+  themePresets: () => ipcRenderer.invoke("settings:themePresets"),
   themeApply: code => ipcRenderer.invoke("settings:themeApply", code),
 });

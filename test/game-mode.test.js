@@ -29,6 +29,11 @@ test("a foreground game hides the pinned notch even with the FPS strip disabled"
   const game = detectGame({ gameFullscreen: true, fgPid: 123, app: "GTA5" }, prefs);
   assert.equal(hideNotch(game, true, prefs), true);
   assert.equal(hideNotch(null, false, prefs), false);
-  assert.equal(hideNotch(null, true, prefs), false);
-  assert.equal(hideNotch(null, true, { ...prefs, topAlwaysOpen: false }), true);
+  // pinned: a full-screen browser or video keeps it, any other full-screen program (an unlisted game) hides it
+  assert.equal(hideNotch(null, true, prefs, "chrome"), false);
+  assert.equal(hideNotch(null, true, prefs, "vlc.exe"), false);
+  assert.equal(hideNotch(null, true, prefs, "minecraft"), true);
+  assert.equal(hideNotch(null, true, prefs), true);
+  assert.equal(hideNotch(null, true, { ...prefs, topAlwaysOpen: false }, "chrome"), true);
+  assert.equal(hideNotch(null, true, { ...prefs, hideInFullscreen: false }, "minecraft"), false);
 });

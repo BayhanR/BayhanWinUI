@@ -3,7 +3,7 @@ const view = new URLSearchParams(location.search).get("view");
 const audio = view === "audio";
 const status = document.querySelector("#audio-status");
 const selects = [document.querySelector("#outputs"), document.querySelector("#inputs")];
-const activePanel = document.querySelector(view === "application" ? "#application" : view === "tray" ? "#tray" : view === "display" ? "#display" : audio ? "#audio" : "#context");
+const activePanel = document.querySelector(view === "application" ? "#application" : view === "tray" ? "#tray" : view === "display" ? "#display" : view === "brightness" ? "#brightness" : audio ? "#audio" : "#context");
 activePanel.hidden = false;
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !event.defaultPrevented) bar.action("close-menu");
@@ -72,8 +72,9 @@ if (audio) {
     buttons[(index + step + buttons.length) % buttons.length].focus();
   });
 }
-window.bottomBar.onAppearance(({theme, motion, tone}) => {
+window.bottomBar.onAppearance(({theme, motion, tone, custom}) => {
   document.documentElement.dataset.theme = theme;
+  window.applyCustomLook?.(custom || null);
   document.documentElement.dataset.tone = tone || "dark";
   document.documentElement.dataset.motion = motion;
 });
@@ -99,6 +100,40 @@ if (audio) {
     if (select === selects[0]) setTimeout(() => volume(), 500);
   });
   volume();
+}
+
+// brightness: the built-in screen, or an external one that takes DDC/CI; null means neither
+if (view === "brightness") {
+  const slider = document.querySelector("#screen-brightness");
+  const display = document.querySelector("#brightness-value");
+  const note = document.querySelector("#brightness-status");
+  let pending, request = 0;
+  function show(bright, fresh) {
+    if (Number.isFinite(bright)) {
+      slider.disabled = false;
+      if (document.activeElement !== slider || !fresh) slider.value = Math.round(bright);
+      display.value = "%" + slider.value;
+      note.textContent = "";
+    } else if (fresh) {
+      slider.disabled = true;
+      slider.closest("label").hidden = true;
+      note.textContent = "Bu ekranın parlaklığı buradan ayarlanamıyor; monitörün kendi düğmelerini kullan.";
+    }
+  }
+  async function level(value) {
+    const version = ++request;
+    const state = await bar.action("bright-level", value).catch(() => null);
+    if (version !== request) return;
+    if (!state) { note.textContent = "Parlaklık okunamadı."; return; }
+    show(state.bright, true);
+  }
+  slider.oninput = () => {
+    display.value = "%" + slider.value;
+    clearTimeout(pending);
+    const value = Number(slider.value);
+    pending = setTimeout(() => level(value), 120);
+  };
+  bar.action("bright-cached").then(bright => { if (Number.isFinite(bright)) show(bright, false); }).finally(() => level());
 }
 
 if (view === "tray") {

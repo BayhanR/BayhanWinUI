@@ -52,6 +52,12 @@
     <p role="status" id="audio-status"></p>
     <button data-action="sound-settings">Windows ses ayarlarını aç</button>
   </section>
+  <section id="brightness" hidden aria-label="Parlaklık">
+    <h1>Parlaklık</h1>
+    <label class="volume-row" for="screen-brightness">Ekran parlaklığı <output id="brightness-value"></output><input id="screen-brightness" type="range" min="0" max="100" disabled></label>
+    <p role="status" id="brightness-status">Okunuyor…</p>
+    <button data-action="display-settings">Ekran ayarlarını aç</button>
+  </section>
   <section id="display" hidden aria-label="Yansıt">
     <h1>Yansıt</h1>
     <div class="modes">
@@ -64,6 +70,7 @@
     <button data-action="display-settings">Ekran ayarlarını aç</button>
   </section>
 </main>
+<script src="custom-look.js"></script>
 <script src="bottom-menu.js"></script>
 </body>
 </html>

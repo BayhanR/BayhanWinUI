@@ -60,7 +60,7 @@ let win, tray, bottomPanel, bottomMenu;
 let listedAudioDevices = new Set();
 // sound devices and volume as last read: reading them starts PowerShell and compiles a helper,
 // a second or more on a slow PC, so the audio menu shows these first
-const audioCache = { devices: null, vol: null };
+const audioCache = { devices: null, vol: null, bright: undefined }; // bright: null when this screen has no brightness control
 let audioRead = null;
 function readAudioDevices() {
   audioRead ??= runScript("audio-devices.ps1", ["list"]).finally(() => { audioRead = null; });
@@ -69,7 +69,10 @@ function readAudioDevices() {
 function warmAudioCache() {
   if (playing()) return;
   readAudioDevices().then(list => { if (Array.isArray(list)) audioCache.devices = list; });
-  runScript("quickset.ps1", ["get", "", "-VolumeOnly"]).then(state => { if (Number.isFinite(state?.vol)) audioCache.vol = state.vol; });
+  runScript("quickset.ps1", ["get"]).then(state => {
+    if (Number.isFinite(state?.vol)) audioCache.vol = state.vol;
+    if (state && "bright" in state) audioCache.bright = Number.isFinite(state.bright) ? state.bright : null;
+  });
   setTimeout(() => { if (!playing()) refreshBackgroundApps(); }, 4000);
 }
 let backgroundApps = new Map();
@@ -96,7 +99,7 @@ const mixer = require("./mixer");
 const recording = require("./recording");
 const studio = require("./theme-studio");
 const configPath = () => path.join(app.getPath("userData"), "config.json");
-const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: false, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], startMenu: "bayhan", startPins: null, startRecentApps: [], winKeyStart: true, dockStyle: "glass", dockMagnify: true, dockButtonSearch: true, dockButtonFiles: true, dockButtonDisplay: true, dockButtonTray: true, dockButtonQuick: true, dockButtonAudio: true, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
+const DEFAULTS = { bottomPanel: true, hideNativeTaskbar: true, taskbarSetup: 1, gameStrip: false, gameExecutables: "", dockMinWidth: 0, dockPins: [], startMenu: "bayhan", startPins: null, startRecentApps: [], winKeyStart: true, dockStyle: "glass", dockMagnify: true, dockButtonSearch: true, dockButtonFiles: true, dockButtonDisplay: true, dockButtonTray: true, dockButtonQuick: true, dockButtonAudio: true, dockButtonBrightness: true, topAlwaysOpen: false, bottomAlwaysOpen: false, bottomAutoHide: false, clockPanel: "both", showBattery: false, spotifyClientId: "", calendarIcsUrl: "", displayId: null, notifications: true, hideInFullscreen: true, lyrics: true, permissionWaitSeconds: 8, dnd: false, dndFrom: "", dndTo: "", dndSkipUntil: 0, clipboardHistory: true, volumeHud: true, focusDnd: true, universalSearch: true, weatherCity: "", weatherUnit: "C", downloadsFolder: "", size: "normal", accent: "album", idleHide: false, hideWindowsBanners: false, powerAnim: true, powerAnimStyle: "cinematic", themeBase: "bayhan", customTheme: { ...studio.CUSTOM_DEFAULT }, pillShape: "island", motion: "bouncy", pet: false, userName: "", customPet: "", screenshotShelf: true, agentUpdates: true };
 let config = { ...DEFAULTS };
 // only a missing file is created; one that can't be read or parsed (a hand edit in
 // progress, a half-written save) is left alone and the current settings stay in use.
@@ -113,6 +116,13 @@ function loadConfig() {
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not an object");
     const checked = checkConfig(v, DEFAULTS);
     config = checked.config;
+    // up to 0.1.8 a new install kept the Windows taskbar, which then sat under our dock. Once, for
+    // configs from then, it is hidden; a later choice in Settings stays as it is.
+    if (!("taskbarSetup" in v)) {
+      config.hideNativeTaskbar = true;
+      config.taskbarSetup = 1;
+      saveConfig();
+    }
     if (checked.invalid.length) {
       console.warn("config: using defaults for invalid settings:", checked.invalid.join(", "));
       // the next save rewrites these, so keep what the user typed
@@ -352,6 +362,38 @@ function captureFor(child = helpers.current()) {
   waveLevels?.reset();
   child.stdin.write("target " + name + "\n");
 }
+// ---- Albüm theme: the colour of the playing song's cover ----
+let albumNow = null, albumArt = "", albumIdle = null;
+function coverColor(art) {
+  try {
+    const image = nativeImage.createFromDataURL(art);
+    if (image.isEmpty()) return null;
+    const bitmap = image.resize({ width: 24, height: 24, quality: "good" }).toBitmap(); // BGRA
+    const pixels = new Uint8Array(bitmap.length);
+    for (let i = 0; i + 3 < bitmap.length; i += 4) {
+      pixels[i] = bitmap[i + 2]; pixels[i + 1] = bitmap[i + 1]; pixels[i + 2] = bitmap[i]; pixels[i + 3] = bitmap[i + 3];
+    }
+    return studio.albumColor(pixels);
+  } catch { return null; }
+}
+function setAlbumColor(color) {
+  if (color === albumNow) return;
+  albumNow = color;
+  if (config.themeBase !== "album") return;
+  sendTheme();
+  sendBottomAppearance(startWindow);
+}
+function albumFrom(d) {
+  const art = d?.active && typeof d.art === "string" && d.art.startsWith("data:image/") ? d.art : "";
+  // a line without its cover while the song plays keeps the colour; nothing playing for a few
+  // seconds puts the theme back on its calm grey (a short gap between songs doesn't flash it)
+  if (d?.active && !art) return;
+  clearTimeout(albumIdle);
+  if (!art) { albumArt = ""; albumIdle = setTimeout(() => setAlbumColor(null), 4000); return; }
+  if (art === albumArt) return;
+  albumArt = art;
+  setAlbumColor(coverColor(art));
+}
 function onMediaLine(l) {
   // a paused player or an empty session repeats itself, and each line can carry the whole cover
   if (l === lastMediaLine && !l.includes('"playing":true')) return;
@@ -380,6 +422,7 @@ function onMediaLine(l) {
     else coverArrived(d, key);
   }
   send("media", d);
+  albumFrom(d);
   if (d.active && !mediaServer) mediaCommand(); // ready before the first press
   const wasPlaying = lastMedia?.playing;
   const wasActive = lastMedia?.active;
@@ -449,11 +492,17 @@ function sendBottomNetwork() {
 }
 // ---- system volume / brightness HUD ----
 let hudPrev = null;
+// the taskbar's sound button shows the system volume next to its icon
+let barVolume = null;
+function sendBottomVolume() {
+  if (bottomPanel && !bottomPanel.isDestroyed() && barVolume) bottomPanel.webContents.send("bottom-volume", barVolume);
+}
 function onVolumeHudLine(line) {
   const next = volumeHud.parse(line);
   if (!next) return;
   const shown = volumeHud.change(hudPrev, next);
   hudPrev = next;
+  if (!barVolume || barVolume.vol !== next.vol || barVolume.mute !== next.mute) { barVolume = { vol: next.vol, mute: next.mute }; sendBottomVolume(); }
   if (shown && config.volumeHud) send("volumeHud", shown);
   if (typeof next.caps === "boolean" && next.caps !== capsLock) { capsLock = next.caps; send("caps", capsLock); }
 }
@@ -502,7 +551,7 @@ function applyVisibility() {
   if (!win || win.isDestroyed()) return;
   const game = gameMode.detectGame(lastSystem, config);
   syncGameMode(config.gameStrip ? game : null);
-  const hide = gameBlocksNotch() || gameMode.hideNotch(game, fullscreen, config);
+  const hide = gameBlocksNotch() || gameMode.hideNotch(game, fullscreen, config, lastSystem?.app);
   if (hide && win.isVisible()) {
     win.hide();
     notchIsOpen = false;
@@ -789,6 +838,15 @@ function openNotification(id) {
   if (!t) return;
   if (t.file) shell.showItemInFolder(t.file);
   else if (t.url && /^(https?|ms-[\w-]+|whatsapp|tg|slack|discord|msteams|mailto):/i.test(t.url)) shell.openExternal(t.url);
+  // a web site's notification from Firefox: that site in Firefox (Firefox itself when the site is unknown)
+  else if (t.site?.program === "firefox") {
+    const firefox = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
+      .filter(Boolean).map(dir => path.join(dir, "Mozilla Firefox", "firefox.exe")).find(file => fs.existsSync(file));
+    if (firefox) spawn(firefox, t.site.url ? [t.site.url] : [], { detached: true }).on("error", e => console.warn("open", e.message)).unref();
+    else if (t.site.url) shell.openExternal(t.site.url);
+  }
+  // an app id Windows has no app for: the Apps folder would open in File Explorer instead, so nothing
+  else if (t.aumid && !/[\\!]/.test(t.aumid) && appIndex.length && !appIndex.some(a => a.appId === t.aumid)) return;
   // AUMIDs (Store apps and Start Menu apps) open through the Apps folder
   else if (t.aumid && !/\\/.test(t.aumid)) spawn("explorer.exe", [`shell:AppsFolder\\${t.aumid}`], { detached: true }).on("error", e => console.warn("open", e.message));
   else if (t.aumid) spawn(t.aumid.replace(/^\{[^}]+\}\\/, process.env.WINDIR + "\\System32\\"), [], { detached: true }).on("error", e => console.warn("open", e.message));
@@ -1094,6 +1152,7 @@ function applySearchHotkey() {
     searchKey = globalShortcut.register("Alt+Space", openSearch);
     if (!searchKey) console.warn("Alt+Space is already taken by another app");
   } else if (!config.universalSearch && searchKey) { globalShortcut.unregister("Alt+Space"); searchKey = false; }
+  syncWindowsKey();
 }
 
 // ---- file shelf: hold files here, drag them out anywhere ----
@@ -1271,7 +1330,13 @@ function openSettings() {
 ipcMain.on("settings:quit", event => {
   if (event.sender === settingsWin?.webContents) app.quit();
 });
-const settingsView = () => ({ ...config, hooks: bridge.installed(), login: login(), petName: loadPet(config.customPet)?.name || "" });
+const settingsView = () => ({ ...config, ...customFields(), hooks: bridge.installed(), login: login(), petName: loadPet(config.customPet)?.name || "" });
+// the theme editor's form fields, from the saved custom theme
+function customFields() {
+  const c = studio.cleanCustom(config.customTheme);
+  return { customBg: c.bg, customText: c.text, customAccent: c.accent, customOpacity: c.opacity, customFont: c.font, customCorners: c.corners };
+}
+ipcMain.handle("settings:themePresets", () => studio.CUSTOM_PRESETS);
 // custom pet: pick a Codex Pets pack (.zip or pet.json) the user downloaded; it is checked and copied into userData/pets
 ipcMain.handle("settings:pickPet", async () => {
   const r = await dialog.showOpenDialog(settingsWin, { title: "Choose a pet", properties: ["openFile"], filters: [{ name: "Pet (zip or pet.json)", extensions: ["zip", "json"] }] });
@@ -1308,9 +1373,11 @@ ipcMain.handle("settings:save", (_, v) => {
     size: ["compact", "normal", "large"].includes(v.size) ? v.size : "normal",
     accent: /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : "album",
     gameStrip: !!v.gameStrip, gameExecutables: str(v.gameExecutables, 500),
-    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, startMenu: v.startMenu === "windows" ? "windows" : "bayhan", winKeyStart: !!v.winKeyStart, dockStyle: v.dockStyle === "flat" ? "flat" : "glass", dockMagnify: !!v.dockMagnify, dockButtonSearch: !!v.dockButtonSearch, dockButtonFiles: !!v.dockButtonFiles, dockButtonDisplay: !!v.dockButtonDisplay, dockButtonTray: !!v.dockButtonTray, dockButtonQuick: !!v.dockButtonQuick, dockButtonAudio: !!v.dockButtonAudio, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
+    bottomPanel: !!v.bottomPanel, hideNativeTaskbar: !!v.hideNativeTaskbar, startMenu: v.startMenu === "windows" ? "windows" : "bayhan", winKeyStart: !!v.winKeyStart, dockStyle: v.dockStyle === "flat" ? "flat" : "glass", dockMagnify: !!v.dockMagnify, dockButtonSearch: !!v.dockButtonSearch, dockButtonFiles: !!v.dockButtonFiles, dockButtonDisplay: !!v.dockButtonDisplay, dockButtonTray: !!v.dockButtonTray, dockButtonQuick: !!v.dockButtonQuick, dockButtonAudio: !!v.dockButtonAudio, dockButtonBrightness: !!v.dockButtonBrightness, topAlwaysOpen: !!v.topAlwaysOpen, bottomAlwaysOpen: !!v.bottomAlwaysOpen, bottomAutoHide: !!v.bottomAutoHide, clockPanel: ["top", "bottom", "both"].includes(v.clockPanel) ? v.clockPanel : "both", showBattery: !!v.showBattery, idleHide: !!v.idleHide, hideInFullscreen: !!v.hideInFullscreen,
     powerAnim: !!v.powerAnim, powerAnimStyle: v.powerAnimStyle === "subtle" ? "subtle" : "cinematic", pet: !!v.pet, userName: str(v.userName, 40),
     ...studio.clean(v),
+    // the theme editor's fields, used when the theme is "Özel"
+    customTheme: studio.cleanCustom({ bg: v.customBg, text: v.customText, accent: v.customAccent, opacity: v.customOpacity, font: v.customFont, corners: v.customCorners }),
     notifications: !!v.notifications, hideWindowsBanners: !!v.hideWindowsBanners, dnd: !!v.dnd, dndFrom: time(v.dndFrom), dndTo: time(v.dndTo),
     permissionWaitSeconds: Math.min(24, Math.max(0, Math.round(Number(v.permissionWaitSeconds) || 0))),
     lyrics: !!v.lyrics, spotifyClientId: str(v.spotifyClientId, 100),
@@ -1382,7 +1449,7 @@ function sendTheme() {
   sendBottomAppearance(bottomMenu);
   if (notificationDrawer?.isVisible()) sendDrawerData();
   syncNotchWatch();
-  send("theme", { topAlwaysOpen: config.topAlwaysOpen, clockPanel: config.clockPanel, showBattery: config.showBattery, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config) });
+  send("theme", { topAlwaysOpen: config.topAlwaysOpen, clockPanel: config.clockPanel, showBattery: config.showBattery, wallpaper: config.accent === "album" ? wallpaperThumb() : "", accent: /^#[0-9a-f]{6}$/i.test(config.accent) ? config.accent : "album", idleHide: !!config.idleHide, pet: false, powerAnim: config.powerAnim !== false, powerAnimStyle: config.powerAnimStyle === "subtle" ? "subtle" : "cinematic", name: displayName(), petPack: null, studio: studio.forNotch(config, albumNow) });
 }
 // the name the pet and the dashboard greet you by: the one from settings, else the Windows account name
 function displayName() {
@@ -1556,25 +1623,64 @@ function enableLoginOnFirstRun() {
   fs.writeFileSync(flag, "1");
 }
 
-// ---- updates: downloaded in the background from GitHub Releases, installed on quit or from the tray ----
-const UPDATE_EVERY = 6 * 60 * 60 * 1000;
-let updater = null, updateReady = "";
+// ---- updates: the latest GitHub release is checked, downloaded and unpacked in the background, then
+// copied over the app on restart (or quit) by apply-update.ps1; see updates.js ----
+const UPDATE_EVERY = 3 * 60 * 60 * 1000;
+const updates = require("./updates");
+let updateReady = "", updateDir = "", updateBusy = false, updateApplied = false;
 function startUpdates() {
   // a source copy updates with git, also when BayhanWinUI.exe runs it through a resourcesapp link
   if (!app.isPackaged || fs.existsSync(path.join(__dirname, "..", ".git"))) return;
-  updater = require("electron-updater").autoUpdater;
-  updater.logger = console;
-  updater.on("update-downloaded", info => { updateReady = info.version; buildMenu(); send("updateReady", info.version); });
-  updater.on("error", e => console.warn("update", e.message));
-  const check = () => updater.checkForUpdates().catch(e => console.warn("update", e.message));
-  check();
-  setInterval(check, UPDATE_EVERY);
+  setTimeout(checkUpdates, 20000);
+  setInterval(checkUpdates, UPDATE_EVERY);
+}
+async function checkUpdates() {
+  if (updateBusy || updateReady) return;
+  updateBusy = true;
+  try {
+    const { net } = require("electron");
+    const res = await net.fetch(updates.LATEST, { headers: { "User-Agent": "BayhanWinUI", Accept: "application/vnd.github+json" } });
+    if (!res.ok) throw new Error("GitHub " + res.status);
+    const found = updates.pick(await res.json(), app.getVersion());
+    if (!found) return;
+    const root = path.join(app.getPath("temp"), "BayhanWinUI-update");
+    const zip = path.join(root, `${found.version}.zip`), dir = path.join(root, found.version);
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.mkdirSync(root, { recursive: true });
+    const file = await net.fetch(found.url, { headers: { "User-Agent": "BayhanWinUI" } });
+    if (!file.ok) throw new Error("download " + file.status);
+    const data = Buffer.from(await file.arrayBuffer());
+    if (found.size && data.length !== found.size) throw new Error("download size");
+    fs.writeFileSync(zip, data);
+    await new Promise((resolve, reject) => execFile("powershell.exe", ["-NoProfile", "-Command",
+      "Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force", zip, dir], { windowsHide: true, timeout: 180000 },
+      error => error ? reject(error) : resolve()));
+    if (!fs.existsSync(path.join(dir, path.basename(process.execPath)))) throw new Error("zip without the app");
+    fs.rmSync(zip, { force: true });
+    updateDir = dir;
+    updateReady = found.version;
+    buildMenu();
+    send("updateReady", found.version);
+  } catch (e) {
+    console.warn("update", e.message);
+  } finally {
+    updateBusy = false;
+  }
+}
+// hands the unpacked release to apply-update.ps1, which waits for this app to exit first
+function applyUpdate(relaunch) {
+  if (!updateReady || updateApplied || !fs.existsSync(updateDir)) return false;
+  updateApplied = true;
+  spawn("powershell.exe", [...PS, path.join(__dirname, "apply-update.ps1"), String(process.pid), updateDir,
+    path.dirname(process.execPath), path.basename(process.execPath), relaunch ? "1" : "0"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  return true;
 }
 function installUpdate() {
-  if (!updateReady) return;
+  if (!applyUpdate(true)) return;
   app.isQuitting = true;
-  updater.quitAndInstall(true, true);
+  app.quit();
 }
+app.on("will-quit", () => applyUpdate(false));
 ipcMain.on("installUpdate", installUpdate);
 
 // ---- tray ----
@@ -1582,7 +1688,7 @@ function buildMenu() {
   const displays = screen.getAllDisplays();
   const current = targetDisplay().id;
   tray.setContextMenu(Menu.buildFromTemplate([
-    ...(updateReady ? [{ label: `Restart to update to ${updateReady}`, click: installUpdate }, { type: "separator" }] : []),
+    ...(updateReady ? [{ label: `Yeniden başlat ve ${updateReady} sürümüne güncelle`, click: installUpdate }, { type: "separator" }] : []),
     { label: "BayhanWinUİ göster / gizle  (Ctrl+Alt+N)", click: toggleNotch },
     {
       label: timerEnd ? "Sayaç (çalışıyor)" : "Sayaç", submenu: [
@@ -1695,9 +1801,9 @@ app.whenReady().then(() => {
     if (!config.notifications || welcomePending) return;
     const quiet = dndActive();
     // what a click opens: the toast's own link when it has one, else the app
-    const { link, reply } = notifications.actionsOf(xml);
+    const { link, reply, site } = notifications.actionsOf(xml);
     const id = ++notifCount;
-    notifTargets.set(id, { ...(link ? { url: link } : { aumid }), win: { aumid, tag, group } });
+    notifTargets.set(id, { ...(link ? { url: link } : site ? { site } : { aumid }), win: { aumid, tag, group } });
     if (notifTargets.size > 50) notifTargets.delete(notifTargets.keys().next().value);
     // the pop-up's buttons (#225): Open, Snooze, Dismiss (needs the tag to find it again), Reply in the app
     const item = { ...n, id, icon: await icons.forNotification(aumid, xml), actions: { dismiss: !!(tag && aumid), reply } };
@@ -1830,7 +1936,7 @@ function placeBottomPanel() {
 function bottomAutoHides() {
   return config.bottomAutoHide && !config.bottomAlwaysOpen;
 }
-let dockWorkAreaHelper, dockWorkAreaFlags = 0, dockWindowsKey = null, dockGaming = null;
+let dockWorkAreaHelper, dockWorkAreaFlags = 0, dockWindowsKey = null, dockGaming = null, dockAltSpace = null;
 // Win alone opens our Start menu when it is the chosen one; during a game the helper drops its
 // keyboard and window hooks so nothing sits between the game and its input
 function syncWindowsKey() {
@@ -1839,6 +1945,12 @@ function syncWindowsKey() {
   if (dockWindowsKey !== take) {
     dockWindowsKey = take;
     dockWorkAreaHelper.stdin.write(`winkey:${take ? 1 : 0}\n`);
+  }
+  // Alt+Space for the search goes through the helper's keyboard hook, ahead of Windows' window menu
+  const altSpace = !!config.universalSearch;
+  if (dockAltSpace !== altSpace) {
+    dockAltSpace = altSpace;
+    dockWorkAreaHelper.stdin.write(`altspace:${altSpace ? 1 : 0}\n`);
   }
   const game = playing();
   if (dockGaming !== game) {
@@ -1871,13 +1983,15 @@ function syncDockWorkArea() {
     windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
   });
   dockWorkAreaHelper = helper;
+  setTimeout(pushDockRects, 500); // a restarted helper starts with none
   dockWorkAreaFlags = flags;
-  dockWindowsKey = dockGaming = null;
+  dockWindowsKey = dockGaming = dockAltSpace = null;
   helper.stdin.on("error", () => {});
   // the helper prints "start" when Win was pressed and released alone
   lines(helper.stdout, line => {
     const [kind, value, fills, pid] = line.trim().split(" ");
     if (kind === "start") startFromWindowsKey();
+    else if (kind === "search") openSearch();
     else if (kind === "done") windowRequestDone(value, fills === "1");
     else if (kind === "click") clickedAt(Number(value), Number(fills));
     else if (kind === "active" || kind === "flash") windowEvent(kind, value);
@@ -1924,9 +2038,11 @@ function syncBottomPanel() {
     sendBottomAppearance(bottomPanel);
     sendBottomMedia();
     sendBottomNetwork();
+    sendBottomVolume();
     sendDockWindows();
     refreshPinIcons();
   });
+  bottomPanel.on("move", () => { clearTimeout(pushDockRects.timer); pushDockRects.timer = setTimeout(pushDockRects, 300); });
   bottomPanel.once("ready-to-show", () => { bottomReady = true; syncBottomPanel(); setTimeout(warmAudioCache, 8000); });
   bottomPanel.loadFile(page);
 }
@@ -1951,8 +2067,8 @@ function openBottomMenu(view, anchor, target = null) {
   bottomMenu?.close();
   const panel = bottomPanel.getBounds();
   const work = targetDisplay().workArea;
-  const width = Math.min(view === "application" ? 248 : view === "context" ? 266 : view === "display" ? 300 : 320, work.width);
-  const height = view === "application" ? (target?.pinKey ? 155 : 125) : view === "tray" ? 146 : view === "audio" ? 268 : view === "display" ? 236 : view === "context" ? 455 : 292;
+  const width = Math.min(view === "application" ? 248 : view === "context" ? 266 : view === "display" ? 300 : view === "brightness" ? 280 : 320, work.width);
+  const height = view === "application" ? (target?.pinKey ? 155 : 125) : view === "tray" ? 146 : view === "audio" ? 268 : view === "display" ? 236 : view === "brightness" ? 150 : view === "context" ? 455 : 292;
   const cursor = screen.getCursorScreenPoint();
   const left = Number.isFinite(anchor) ? panel.x + Math.min(panel.width, Math.max(0, anchor)) - width / 2 : cursor.x - 20;
   const x = Math.round(Math.max(work.x, Math.min(left, work.x + work.width - width)));
@@ -1992,6 +2108,23 @@ function openBottomMenu(view, anchor, target = null) {
 // bring up or close a window from the dock: the dock helper answers in a few milliseconds; without
 // it (an auto-hidden dock next to the Windows taskbar) bottom-panel.ps1 starts for the one request
 const windowRequests = new Map();
+// each dock button's spot in screen pixels, so a minimizing window shrinks toward its icon
+let dockRects = [];
+function pushDockRects() {
+  const helper = dockWorkAreaHelper;
+  if (!helper || helper.stdin.writableEnded || !bottomPanel || bottomPanel.isDestroyed()) return false;
+  const area = bottomPanel.getContentBounds();
+  const out = [];
+  for (const entry of dockRects) {
+    if (!entry || !Array.isArray(entry.handles) || ![entry.x, entry.y, entry.w, entry.h].every(Number.isFinite) || entry.w <= 0 || entry.h <= 0) continue;
+    const r = screen.dipToScreenRect(bottomPanel, { x: Math.round(area.x + entry.x), y: Math.round(area.y + entry.y), width: Math.round(entry.w), height: Math.round(entry.h) });
+    for (const handle of entry.handles.slice(0, 50)) {
+      if (/^\d+$/.test(String(handle))) out.push(`${handle},${r.x},${r.y},${r.x + r.width},${r.y + r.height}`);
+    }
+  }
+  helper.stdin.write(`rects:${out.join(";")}\n`);
+  return true;
+}
 function windowRequestDone(handle, done) {
   const waiting = windowRequests.get(handle);
   if (!waiting) return;
@@ -2002,11 +2135,11 @@ function windowRequestDone(handle, done) {
 function windowRequest(kind, id, handle) {
   const helper = dockWorkAreaHelper;
   if (!helper || helper.stdin.writableEnded || !/^\d+$/.test(handle) || !Number.isInteger(id)) {
-    return runScript("bottom-panel.ps1", [kind, String(id), handle]);
+    return runScript("bottom-panel.ps1", [kind === "toggle" ? "activate" : kind, String(id), handle]);
   }
   windowRequestDone(handle, false); // an older request for the same window gives way
   return new Promise(resolve => {
-    const timer = setTimeout(() => { windowRequests.delete(handle); resolve(runScript("bottom-panel.ps1", [kind, String(id), handle])); }, 1500);
+    const timer = setTimeout(() => { windowRequests.delete(handle); resolve(runScript("bottom-panel.ps1", [kind === "toggle" ? "activate" : kind, String(id), handle])); }, 1500);
     windowRequests.set(handle, { resolve, timer });
     helper.stdin.write(`${kind}:${id}:${handle}\n`);
   });
@@ -2312,6 +2445,14 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     if (Number.isFinite(state?.vol)) audioCache.vol = state.vol;
     return state;
   }
+  // the taskbar's brightness menu: the last known level at once, then a fresh one; a number sets it
+  if (fromMenu && action === "bright-cached") return audioCache.bright;
+  if (fromMenu && action === "bright-level") {
+    if (id !== undefined && (!Number.isInteger(id) || id < 0 || id > 100)) return null;
+    const state = await runScript("quickset.ps1", id === undefined ? ["get"] : ["bright", String(id)]);
+    if (state && "bright" in state) audioCache.bright = Number.isFinite(state.bright) ? state.bright : null;
+    return state ? { bright: audioCache.bright } : null;
+  }
   if (fromMenu && action === "background-list") {
     const popup = bottomMenu;
     const data = await refreshBackgroundApps();
@@ -2383,6 +2524,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
   switch (action) {
     case "audio": openBottomMenu("audio", id); return true;
     case "display": openBottomMenu("display", id); return true;
+    case "brightness": openBottomMenu("brightness", id); return true;
     case "display-settings": return shell.openExternal("ms-settings:display");
     case "context-menu": openBottomMenu("context"); return true;
     case "window-menu": {
@@ -2452,6 +2594,10 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       if (!dockWindows && rows) await updateDockWindows(JSON.stringify(rows));
       return dockEntries();
     }
+    case "dock-rects":
+      if (!Array.isArray(id)) return false;
+      dockRects = id.slice(0, 200);
+      return pushDockRects();
     case "measure":
       if (Number.isInteger(id) && id > 0 && id <= 3000 && dockWidth !== id) {
         dockWidth = id;
@@ -2465,7 +2611,8 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
     case "native-tray": bottomMenu?.close(); return runScript("tray-overflow.ps1", []);
     case "activate": {
       const target = dockWindows?.find(item => item.id === id?.id && item.handle === id.handle && /^\d+$/.test(item.handle));
-      return target ? windowRequest("activate", target.id, target.handle) : false;
+      // toggle: a second click on the window already in front minimizes it, like the Windows taskbar
+      return target ? windowRequest(id.toggle === true ? "toggle" : "activate", target.id, target.handle) : false;
     }
     case "new-instance": {
       // middle click: another window of the app, like the Windows taskbar
@@ -2522,7 +2669,7 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
 
 function sendBottomAppearance(target) {
   if (target && !target.isDestroyed()) {
-    target.webContents.send("bottom-appearance", { theme: config.themeBase, tone: studio.THEMES[config.themeBase]?.text ? "light" : "dark", motion: config.motion, clockPanel: config.clockPanel, dockStyle: config.dockStyle, magnify: !!config.dockMagnify, buttons: { search: config.dockButtonSearch, files: config.dockButtonFiles, display: config.dockButtonDisplay, tray: config.dockButtonTray, quick: config.dockButtonQuick, audio: config.dockButtonAudio }, collapsed: target === bottomPanel && bottomAutoHides() && !bottomExpanded });
+    target.webContents.send("bottom-appearance", { theme: config.themeBase, tone: studio.isLight(config) ? "light" : "dark", custom: studio.forBar(config, albumNow), motion: config.motion, clockPanel: config.clockPanel, dockStyle: config.dockStyle, magnify: !!config.dockMagnify, buttons: { search: config.dockButtonSearch, files: config.dockButtonFiles, display: config.dockButtonDisplay, tray: config.dockButtonTray, quick: config.dockButtonQuick, audio: config.dockButtonAudio, brightness: config.dockButtonBrightness }, collapsed: target === bottomPanel && bottomAutoHides() && !bottomExpanded });
   }
 }
 function sendBottomMedia() {
@@ -2687,7 +2834,7 @@ function placeNotificationDrawer() {
 }
 function sendDrawerData() {
   if (!notificationDrawer || notificationDrawer.isDestroyed()) return;
-  notificationDrawer.webContents.send("drawer-theme", studio.forNotch(config).tokens);
+  notificationDrawer.webContents.send("drawer-theme", studio.forNotch(config, albumNow).tokens);
   notificationDrawer.webContents.send("drawer-items", notificationHistory);
 }
 function syncNotificationDrawer(active) {

@@ -238,3 +238,12 @@ svg { width: 19px; height: 19px; vertical-align: middle; fill: none; stroke: cur
 #display .modes [aria-pressed="true"] { background: var(--over); box-shadow: inset 0 0 0 1px var(--mark); }
 #display .modes button:disabled { opacity: .55; }
 #display-status:empty { display: none; }
+/* system volume beside the sound icon */
+[data-action="audio"] { display: inline-flex; align-items: center; gap: 4px; padding-inline: 7px; }
+.vol-level { display: grid; gap: 3px; justify-items: start; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+.vol-level[hidden] { display: none; }
+.vol-level b { font-weight: inherit; min-width: 3ch; text-align: left; color: var(--fg, currentColor); }
+.vol-level > i { display: block; width: 22px; height: 3px; border-radius: 3px; background: var(--stroke, #ffffff33); overflow: hidden; }
+.vol-level > i > i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--mark, #ad9bff); transition: width .2s ease; }
+[data-action="audio"][data-muted="true"] .vol-level b { color: var(--soft, #ffffff88); text-decoration: line-through; }
+@media (prefers-reduced-motion: reduce) { .vol-level > i > i { transition: none; } }

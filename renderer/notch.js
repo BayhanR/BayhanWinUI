@@ -752,6 +752,15 @@ window.bridge.onPermissionGone(id => {
 
 $("cProject").onclick =() => { const s = shown(); if (s?.cwd) window.bridge.openProject(s.cwd); };
 
+// the colour tokens as real colours, so CSS can fade them (only needed once the Albüm theme is on)
+let tokensFade = false;
+function fadeTokens() {
+  if (tokensFade || !window.CSS?.registerProperty) return;
+  tokensFade = true;
+  for (const name of ["ink", "card", "secondary", "border", "faint", "text", "muted", "primary", "primary-fg"]) {
+    try { CSS.registerProperty({ name: `--${name}`, syntax: "<color>", inherits: true, initialValue: "#000" }); } catch {}
+  }
+}
 // nothing playing: the wallpaper's colour, else the default grey
 function noArtAccent() {
   if (theme.wallpaper) accentFrom(theme.wallpaper);
@@ -1605,6 +1614,12 @@ $("searchInput").onkeydown = e => {
   } else if (e.key === "Enter") { e.preventDefault(); chooseSearch(searchPick); }
 };
 window.bridge.onSearch(() => {
+  // Alt+Space again while the search is up closes it, the way it came
+  if (openPanel === "searchPanel" && notch.classList.contains("open")) {
+    holdUntil = 0; clearTimeout(holdTimer);
+    showPanel(null); setOpen(false, true);
+    return;
+  }
   notch.classList.remove("hidden");
   holdOpen(5000);
   setOpen(true);
@@ -1718,7 +1733,7 @@ notch.addEventListener("drop", e => {
 // ---- weather + downloads ----
 window.bridge.onWeather(w => { wx = w; render(); });
 window.bridge.onDownloads(list => { dls = list; render(); });
-window.bridge.onUpdateReady(v => toast({ update: true, app: "Islet", svg: NOTE_ICONS.update, color: "#30d158", title: `Islet ${v} is ready`, body: "Click to restart and update, or it installs when you quit.", ms: 10000 }));
+window.bridge.onUpdateReady(v => toast({ update: true, app: "BayhanWinUİ", svg: NOTE_ICONS.update, color: "#30d158", title: `Yeni sürüm hazır: ${v}`, body: "Güncellemek için tıkla, uygulama yeniden başlar. Tıklamazsan kapattığında kendiliğinden kurulur.", ms: 15000 }));
 window.bridge.onDownloadDone(d => toast({ id: d.id, app: "İndirilenler", svg: NOTE_ICONS.download, color: "#0a84ff", title: d.name, body: "İndirildi. Klasörde göstermek için tıkla." }));
 window.bridge.onScreenshot(d => toast({ id: d.id, app: "Ekran görüntüsü", svg: NOTE_ICONS.image, color: "#30d158", title: d.name, body: "Rafa eklendi. Sürükleyip çıkarabilir veya klasörde göstermek için tıklayabilirsin." }));
 
@@ -1738,6 +1753,11 @@ window.bridge.onTheme(t => {
   if (t.studio) {
     const root = document.documentElement;
     for (const [k, v] of Object.entries(t.studio.tokens)) root.style.setProperty(`--${k}`, v);
+    // a theme made in the theme editor brings its own font
+    document.body.style.fontFamily = t.studio.font || "";
+    // Albüm: the colours change with each song's cover and fade from one to the next
+    if (t.studio.themeBase === "album") fadeTokens();
+    root.dataset.album = t.studio.themeBase === "album" ? "1" : "";
     if (notch.dataset.shape !== t.studio.pillShape) {
       window.BlackHole.cancel(notch);
       notch.classList.add("shape-changing");
@@ -2133,63 +2153,34 @@ function sendBox() {
 }
 new ResizeObserver(sendBox).observe(notch);
 
-// ---- over a maximized browser the notch moves like a drop of water: it hangs from the screen edge,
-// stretches as it falls, a thin thread snaps and pulls back up, and it squashes and wobbles where it
-// lands. Leaving, it is drawn back up the same way. Keyframes are relative to where CSS puts it ----
-const drip = $("drip");
+// ---- over a maximized browser the notch comes and goes like the iPhone's island: one black shape
+// that grows out of a small pill with a soft spring while its size follows CSS, and its content
+// fades in from a blur once the shape has room. It is never squashed or stretched, so the cover and
+// the text keep their shape. Keyframes are relative to where CSS puts it ----
 const DROP = {
-  // a song or notification arrives: a drop forms at the top edge and falls to the address bar
-  in: { ms: 820, notch: [
-    { offset: 0, transform: "translateX(-50%) translateY(-44px) scale(.18,.25)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
-    { offset: .3, transform: "translateX(-50%) translateY(-31px) scale(.32,.62)", borderRadius: "999px", easing: "cubic-bezier(.5,0,.9,.6)" },
-    { offset: .5, transform: "translateX(-50%) translateY(-8px) scale(.55,1.18)", borderRadius: "999px", easing: "ease-out" },
-    { offset: .63, transform: "translateX(-50%) translateY(3px) scale(1.13,.8)", easing: "ease-in-out" },
-    { offset: .77, transform: "translateX(-50%) translateY(-2px) scale(.96,1.06)", easing: "ease-in-out" },
-    { offset: .89, transform: "translateX(-50%) translateY(0) scale(1.02,.98)" },
-    { offset: 1, transform: "translateX(-50%) translateY(0) scale(1,1)", opacity: 1 },
-  ], thread: [
-    { offset: 0, height: "0px", width: "30px", opacity: 1 },
-    { offset: .3, height: "22px", width: "18px", opacity: 1 },
-    { offset: .48, height: "42px", width: "6px", opacity: 1, easing: "cubic-bezier(.2,.9,.3,1.3)" },
-    { offset: .56, height: "12px", width: "12px", opacity: 1 },
-    { offset: .7, height: "5px", width: "18px", opacity: 1 },
-    { offset: .84, height: "2px", width: "22px", opacity: 1 },
-    { offset: 1, height: "0px", width: "24px", opacity: 1 },
-  ] },
-  // the card is done: pulled back up into the edge
-  out: { ms: 560, notch: [
-    { offset: 0, transform: "translateX(-50%) translateY(0) scale(1,1)", opacity: 1 },
-    { offset: .3, transform: "translateX(-50%) translateY(2px) scale(1.05,.9)", opacity: 1, easing: "ease-in" },
-    { offset: .65, transform: "translateX(-50%) translateY(-22px) scale(.42,.95)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
-    { offset: 1, transform: "translateX(-50%) translateY(-46px) scale(.14,.2)", borderRadius: "999px", opacity: 1 },
-  ], thread: [
-    { offset: 0, height: "0px", width: "24px", opacity: 1 },
-    { offset: .45, height: "20px", width: "10px", opacity: 1 },
-    { offset: .7, height: "16px", width: "14px", opacity: 1 },
-    { offset: 1, height: "0px", width: "26px", opacity: 1 },
-  ] },
-  // the browser comes up: the notch at the top drips off the edge and falls away
-  away: { ms: 760, notch: [
-    { offset: 0, transform: "translateX(-50%) translateY(-40px) scale(1,1)", opacity: 1, easing: "ease-in-out" },
-    { offset: .28, transform: "translateX(-50%) translateY(-36px) scale(.78,1.22)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
-    { offset: .5, transform: "translateX(-50%) translateY(-18px) scale(.4,1.1)", borderRadius: "999px", opacity: 1, easing: "ease-in" },
-    { offset: .75, transform: "translateX(-50%) translateY(14px) scale(.26,.5)", borderRadius: "999px", opacity: .85, easing: "ease-in" },
-    { offset: 1, transform: "translateX(-50%) translateY(46px) scale(.12,.16)", borderRadius: "999px", opacity: 0 },
-  ], thread: [
-    { offset: 0, height: "6px", width: "36px", opacity: 1 },
-    { offset: .28, height: "18px", width: "20px", opacity: 1 },
-    { offset: .5, height: "34px", width: "6px", opacity: 1, easing: "cubic-bezier(.2,.9,.3,1.3)" },
-    { offset: .6, height: "9px", width: "12px", opacity: 1 },
-    { offset: .8, height: "3px", width: "20px", opacity: 1 },
-    { offset: 1, height: "0px", width: "24px", opacity: 1 },
-  ] },
-  // the browser is gone: the notch wells up from the edge again and settles
-  back: { ms: 620, notch: [
-    { offset: 0, transform: "translateX(-50%) translateY(-14px) scale(.3,.3)", borderRadius: "999px", opacity: 1, easing: "ease-out" },
-    { offset: .45, transform: "translateX(-50%) translateY(2px) scale(1.1,.86)", easing: "ease-in-out" },
-    { offset: .7, transform: "translateX(-50%) translateY(-1px) scale(.97,1.04)", easing: "ease-in-out" },
-    { offset: 1, transform: "translateX(-50%) translateY(0) scale(1,1)", opacity: 1 },
-  ] },
+  // a song or notification arrives: a small pill swells into the card at the address bar
+  in: { ms: 620, spring: true, notch: [
+    { transform: "translateX(-50%) translateY(-8px) scale(.55)", opacity: 0 },
+    { offset: .18, opacity: 1 },
+    { transform: "translateX(-50%) translateY(0) scale(1)", opacity: 1 },
+  ], content: { delay: 140, ms: 320, from: 0, to: 1 } },
+  // the card is done: the content goes first, then the shape shrinks away upwards
+  out: { ms: 380, notch: [
+    { transform: "translateX(-50%) translateY(0) scale(1)", opacity: 1 },
+    { offset: .35, transform: "translateX(-50%) translateY(0) scale(.98)", opacity: 1, easing: "cubic-bezier(.5,0,.75,0)" },
+    { transform: "translateX(-50%) translateY(-8px) scale(.5)", opacity: 0 },
+  ], content: { delay: 0, ms: 150, from: 1, to: 0 } },
+  // the browser comes up: the notch at the top shrinks into the screen edge
+  away: { ms: 360, notch: [
+    { transform: "translateX(-50%) translateY(-40px) scale(1)", opacity: 1, easing: "cubic-bezier(.5,0,.75,0)" },
+    { transform: "translateX(-50%) translateY(-44px) scale(.4)", opacity: 0 },
+  ], content: { delay: 0, ms: 140, from: 1, to: 0 } },
+  // the browser is gone: the notch grows out of the edge again and settles
+  back: { ms: 560, spring: true, notch: [
+    { transform: "translateX(-50%) translateY(-6px) scale(.5)", opacity: 0 },
+    { offset: .2, opacity: 1 },
+    { transform: "translateX(-50%) translateY(0) scale(1)", opacity: 1 },
+  ], content: { delay: 120, ms: 300, from: 0, to: 1 } },
 };
 let dropRun = [], dropState = { inBrowser: false, toast: false, open: false };
 function dropMotion(kind) {
@@ -2198,10 +2189,17 @@ function dropMotion(kind) {
   notch.classList.add("dripping");
   dripUntil = Date.now() + plan.ms + 50;
   sendBox();
-  dropRun = [notch.animate(plan.notch, { duration: plan.ms }), ...(plan.thread ? [drip.animate(plan.thread, { duration: plan.ms })] : [])];
+  const spring = getComputedStyle(document.documentElement).getPropertyValue("--spring").trim() || "ease-out";
+  dropRun = [notch.animate(plan.notch, { duration: plan.ms, easing: plan.spring ? spring : "linear" })];
+  // the content: a veil of the notch's own ink over it lifts once the shape has room, so it never
+  // shows up in pieces while the shape is still small (and leaving, it covers it first)
+  const { delay, ms, from, to } = plan.content;
+  dropRun.push(notch.animate([{ opacity: 1 - from }, { opacity: 1 - to }],
+    { pseudoElement: "::after", duration: ms, delay, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" }));
   const mine = dropRun;
   mine[0].finished.catch(() => {}).then(() => {
     if (dropRun !== mine) return;
+    for (const run of mine) run.cancel();
     dropRun = [];
     notch.classList.remove("dripping");
     dripUntil = 0;
