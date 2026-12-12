@@ -1963,6 +1963,14 @@ function desktopBarFlags() {
       !bottomReady || !bottomPanel || bottomPanel.isDestroyed()) return 0;
   return (config.hideNativeTaskbar ? 1 : 0) | (!bottomAutoHides() ? 2 : 0);
 }
+let helperRestarts = 0;
+function helperLog(text) {
+  try {
+    const file = path.join(app.getPath("userData"), "helper.log");
+    const old = fs.existsSync(file) ? fs.readFileSync(file, "utf8").slice(-20000) : "";
+    fs.writeFileSync(file, `${old}[${new Date().toISOString()}] dock-work-area ${text}\n`);
+  } catch {}
+}
 function syncDockWorkArea() {
   const flags = desktopBarFlags();
   if (!flags) {
@@ -1980,9 +1988,12 @@ function syncDockWorkArea() {
   const handle = bottomPanel.getNativeWindowHandle();
   const hwnd = handle.length === 8 ? handle.readBigUInt64LE().toString() : String(handle.readUInt32LE());
   const helper = spawn("powershell.exe", [...PS, path.join(__dirname, "dock-work-area.ps1"), String(process.pid), hwnd, String(flags)], {
-    windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
+    windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
   });
   dockWorkAreaHelper = helper;
+  const startedAt = Date.now();
+  let errors = "";
+  helper.stderr.on("data", chunk => { if (errors.length < 8000) errors += chunk; });
   setTimeout(pushDockRects, 500); // a restarted helper starts with none
   dockWorkAreaFlags = flags;
   dockWindowsKey = dockGaming = dockAltSpace = null;
@@ -1998,12 +2009,18 @@ function syncDockWorkArea() {
     if (kind === "active" && (fills === "0" || fills === "1")) frontSwitched(fills === "1", Number(pid));
   });
   syncWindowsKey();
-  helper.once("error", error => console.warn("dock-work-area", error.message));
-  helper.once("close", () => {
+  helper.once("error", error => { errors += error.message; console.warn("dock-work-area", error.message); });
+  helper.once("close", code => {
     dockWorkAreaHelper = null;
     activeWindow = null;
     flashingWindows.clear();
-    if (helper.stdin.writableEnded && helper.exitCode === 0 && desktopBarFlags()) syncDockWorkArea();
+    const asked = helper.stdin.writableEnded;
+    // it died on its own: an antivirus that blocks the PowerShell, a failed compile. What it said
+    // goes to helper.log (to see why the Windows taskbar stayed), and it is tried again a few times
+    if (!asked) {
+      helperLog(`exit ${code} after ${Math.round((Date.now() - startedAt) / 1000)} s\n${errors.trim()}`);
+      if (helperRestarts < 3 && desktopBarFlags()) setTimeout(syncDockWorkArea, 5000 * ++helperRestarts);
+    } else if (code === 0 && desktopBarFlags()) syncDockWorkArea();
   });
 }
 function syncBottomPanel() {
