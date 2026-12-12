@@ -217,8 +217,10 @@ public sealed class DockWorkArea : NativeWindow {
   [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
   private static volatile bool takeWindowsKey;
-  // While a game runs every key would pass through the keyboard hook and every window shown
-  // anywhere would wake this process: both are removed and the timer slows down.
+  // While a game runs every window shown anywhere would wake this process: the shell hook is
+  // removed and the timer slows down. The keyboard hook stays, so Win still opens our Start over the
+  // game (an exclusive full-screen one hands it to Windows, see startFromWindowsKey); it only looks at
+  // the Win key and Alt+Space and lets every other key straight through.
   private static volatile bool gaming;
   private bool quiet;
   private void SetQuiet(bool game, System.Windows.Forms.Timer timer) {
@@ -226,11 +228,9 @@ public sealed class DockWorkArea : NativeWindow {
     quiet = game;
     if (game) {
       UnwatchShell();
-      UnwatchKeys();
       timer.Interval = 2000;
     } else {
       WatchShell();
-      WatchKeys();
       timer.Interval = 600;
     }
   }

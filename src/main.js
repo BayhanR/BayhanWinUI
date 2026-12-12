@@ -2581,8 +2581,9 @@ ipcMain.handle("bottom-panel", async (event, action, id) => {
       const pin = config.dockPins.find(pin => pin.key === id);
       if (!pin) return false;
       const item = dockEntries().find(entry => entry.pinKey === id);
+      // running: brought up, or minimized when it is already in front, like an unpinned app
       if (item?.handle) {
-        const focused = await windowRequest("activate", item.id, item.handle);
+        const focused = await windowRequest("toggle", item.id, item.handle);
         return focused === true;
       }
       if (pin.link && await shell.openPath(pin.link) === "") return true;

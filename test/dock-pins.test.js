@@ -10,7 +10,7 @@ test("a dropped app stays on the dock after closing, and Start routes to Windows
   assert.equal(validPins(restored), true);
   const icons = new Map([[pin.key, "saved-icon"]]);
   const running = { id: 7, handle: "8", title: "Document", path: "c:\\apps\\editor.EXE", icon: "live-icon" };
-  assert.deepEqual(combine(restored, [running], icons), [{ ...running, title: "Editor", windowTitle: "Document", pinKey: pin.key }]);
+  assert.deepEqual(combine(restored, [running], icons), [{ ...running, title: "Editor", windowTitle: "Document", group: pin.key, pinKey: pin.key }]);
   assert.deepEqual(combine(restored, [], icons), [{ title: "Editor", pinKey: pin.key, icon: "saved-icon" }]);
   assert.equal(makePin("C:\\Desktop\\document.lnk", () => ({ target: "C:\\Docs\\note.txt" })), null);
   assert.equal(combine([], [], icons).length, 0);
@@ -74,4 +74,23 @@ test("windows of one app share a button, Store apps and idle pins keep their own
   assert.equal(pinned.length, 1);
   assert.equal("windowTitle" in pinned[0], false);
   assert.deepEqual(pinned[0].windows.map(window => window.title), ["Belge 1", "Belge 2"]);
+});
+
+test("a launcher's helper window and its other windows share the pinned button", () => {
+  const { group } = require("../src/dock-pins");
+  const steam = makePin("C:\\Users\\Public\\Desktop\\Steam.lnk", () => ({ target: "D:\\Steam\\Steam.exe" }));
+  const helper = (handle, title) => ({ id: 40, handle, title, name: "steamwebhelper", path: "D:\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe" });
+  const game = { id: 50, handle: "70", title: "ARC Raiders", name: "PioneerGame", path: "D:\\Steam\\steamapps\\common\\Arc Raiders\\PioneerGame.exe" };
+  const other = { id: 60, handle: "80", title: "Steam", name: "notsteam", path: "C:\\Tools\\notsteam.exe" };
+  const dock = group(combine([steam], [helper("1", "Steam"), helper("2", "Arkadaşlar"), game, other], new Map()));
+  assert.deepEqual(dock.map(item => item.title), ["Steam", "ARC Raiders", "Steam"]);
+  assert.equal(dock[0].pinKey, steam.key);
+  assert.deepEqual(dock[0].windows.map(window => window.handle), ["1", "2"]);
+  assert.equal(dock[1].pinKey, undefined);
+  assert.equal(dock[2].pinKey, undefined);
+  // a second window of the pinned program itself is no longer dropped
+  const editor = makePin("C:\\Apps\\editor.exe", () => ({}));
+  const two = group(combine([editor], [{ id: 7, handle: "8", title: "A", path: "C:\\Apps\\editor.exe" }, { id: 7, handle: "9", title: "B", path: "C:\\Apps\\editor.exe" }], new Map()));
+  assert.equal(two.length, 1);
+  assert.deepEqual(two[0].windows.map(window => window.handle), ["8", "9"]);
 });
